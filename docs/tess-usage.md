@@ -1,12 +1,12 @@
-# Using `isa` from Tess
+# Using `mica` from Tess
 
-`isa` is a freestanding, zero-allocation Tess `0.2` package providing single-source-of-truth machine-code **encoding**, **decoding**, and **text disassembly** for `x86_64` and `aarch64`. Because the core codecs require no heap allocator and no OS/libc calls, they compile and run identically on both `native` and `wasm32` targets.
+`mica` is a freestanding, zero-allocation Tess `0.2` package providing single-source-of-truth machine-code **encoding**, **decoding**, and **text disassembly** for `x86_64` and `aarch64`. Because the core codecs require no heap allocator and no OS/libc calls, they compile and run identically on both `native` and `wasm32` targets.
 
 ---
 
-## 1. Adding `isa` as a Package Dependency
+## 1. Adding `mica` as a Package Dependency
 
-In your project's `package.tess`, add `isa` as either a local path or a hash-pinned git dependency:
+In your project's `package.tess`, add `mica` as either a local path or a hash-pinned git dependency:
 
 ```tess
 {
@@ -16,18 +16,18 @@ In your project's `package.tess`, add `isa` as either a local path or a hash-pin
     .entry = "src/main.tess"
     .target = "native"
     .deps = {
-        .isa = "../isa"
+        .mica = "../mica"
         ;; Or pin from git:
-        ;; .isa = { .git = "https://github.com/tess-lang/isa.git", .tag = "v0.1.0", .hash = "sha256-..." }
+        ;; .mica = { .git = "https://github.com/tess-lang/mica.git", .tag = "v0.1.0", .hash = "sha256-..." }
     }
 }
 ```
 
-Import either architecture module (or both) via `/isa/x86_64` and `/isa/aarch64`:
+Import either architecture module (or both) via `/mica/x86_64` and `/mica/aarch64`:
 
 ```tess
-x86 = /isa/x86_64
-a64 = /isa/aarch64
+x86 = /mica/x86_64
+a64 = /mica/aarch64
 ```
 
 ---
@@ -39,7 +39,7 @@ a64 = /isa/aarch64
 Build instructions with `Instruction.zero`, `Instruction.unary`, `Instruction.binary`, `Instruction.ternary`, or struct literals, and encode to `EncodedBytes` (`1..15` bytes) or directly into a caller-provided slice with `encodeInto`:
 
 ```tess
-x86 = /isa/x86_64
+x86 = /mica/x86_64
 
 private regOp = fun r: x86/Register -> x86/Operand. x86/Operand{ .reg = r }
 private immOp = fun v: I64 -> x86/Operand. x86/Operand{ .imm = v }
@@ -83,7 +83,7 @@ Memory addressing helpers on `x86/Mem`:
 Decode a single instruction with `x86/decode`, or iterate through a code buffer with `x86/disassembler` (inspired by `kubkon/zig-dis-x86_64`):
 
 ```tess
-x86 = /isa/x86_64
+x86 = /mica/x86_64
 
 public dumpX86 = fun code: ptr $R slice U8, base_rip: U64 -> ()
     with [/mem/Read R, /io/Out 'Stdout].
@@ -123,7 +123,7 @@ public dumpX86 = fun code: ptr $R slice U8, base_rip: U64 -> ()
 AArch64 instructions always encode to a fixed 32-bit little-endian word (`U32`):
 
 ```tess
-a64 = /isa/aarch64
+a64 = /mica/aarch64
 
 public emitAddRet = fun dst: ptr $R slice U8 -> USize
     with [/mem/Write R, /ctrl/Err].
@@ -176,7 +176,7 @@ Convenience alias constructors on `a64/Instruction`:
 Decode a single 32-bit word with `a64/decode`, 4 LE bytes with `a64/decodeBytes`, or iterate over a byte buffer with `a64/disassembler`:
 
 ```tess
-a64 = /isa/aarch64
+a64 = /mica/aarch64
 
 public dumpA64 = fun code: ptr $R slice U8, base_pc: U64 -> ()
     with [/mem/Read R, /io/Out 'Stdout].
