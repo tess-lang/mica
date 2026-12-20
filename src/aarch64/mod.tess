@@ -7,6 +7,7 @@ public table = ~/aarch64/table
 public enc = ~/aarch64/encode
 public dec = ~/aarch64/decode
 public fmt = ~/aarch64/format
+public parse = ~/aarch64/parse
 
 public Reg = reg/Reg
 public Arrangement = reg/Arrangement

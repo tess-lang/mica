@@ -1,0 +1,689 @@
+;;; Pure-Tess freestanding `x86_64` Intel-syntax text parser and block assembler.
+;;;
+;;; Parses canonical Intel syntax matching `mica/src/x86_64/format.tess`, supports
+;;; local named/numeric labels (`label:`, `.L1:`, `1:` / `1f` / `1b`) and external
+;;; symbol placeholders (`{sym}`), and encodes directly via `mica/src/x86_64/encode`.
+
+reg = ~/x86_64/reg
+bits = ~/x86_64/bits
+inst = ~/x86_64/inst
+tbl = ~/x86_64/table
+enc = ~/x86_64/encode
+
+;;; External symbol relocation kind produced by `assembleBlock`.
+public AsmFixupKind = enum [/attr/backing U8] {
+    .rel32_call = 0
+    .rel32_jmp = 1
+    .rip_rel32 = 2
+}
+
+;;; External symbol relocation recorded inside assembled machine code bytes.
+public AsmFixup = struct {
+    ;;; Byte offset of the 4-byte little-endian relocation field inside `bytes`.
+    .offset: U32 = 0
+    ;;; Addend relative to the relocation site (typically `-4`).
+    .addend: I32 = -4
+    ;;; Relocation kind.
+    .kind: AsmFixupKind = .rel32_call
+    ;;; Start offset of symbol name inside the input source string (excluding `{` and `}`).
+    .sym_start: U32 = 0
+    ;;; Byte length of symbol name inside the input source string.
+    .sym_len: U32 = 0
+}
+
+;;; Result of assembling a multi-line `x86_64` assembly block.
+public AssembleResult = fun R: Region -> Type.
+    newtype struct {
+        .ok: Bool = true
+        .err_line: U32 = 0
+        .err_msg: ptr 'Constant slice U8 = ""
+        .bytes: /mem/ArrayList R U8 = (/mem/ArrayList R U8).empty
+        .fixups: /mem/ArrayList R AsmFixup = (/mem/ArrayList R AsmFixup).empty
+    } with
+        deinit = fun self: ptr $R2 Self -> () with [
+            /mem/ReadWrite R2
+            /mem/ReadWrite R
+            /mem/Alloc R
+        ].
+            self.bytes.deinit ()
+            self.fixups.deinit ()
+
+private isSpace = fun b: U8 -> Bool.
+    b == ' ' or b == '\t' or b == '\r'
+
+private isDigit = fun b: U8 -> Bool.
+    b >= '0' and b <= '9'
+
+private isAlpha = fun b: U8 -> Bool.
+    (b >= 'a' and b <= 'z') or (b >= 'A' and b <= 'Z') or b == '_'
+
+private isIdentChar = fun b: U8 -> Bool.
+    isAlpha b or isDigit b or b == '.'
+
+private toLower = fun b: U8 -> U8.
+    if b >= 'A' and b <= 'Z'. b + 32 else b
+
+private eqlIgnoreCase = fun a: ptr $Ra slice U8, b: ptr $Rb slice U8 -> Bool with [
+    /mem/Read Ra
+    /mem/Read Rb
+].
+    when a.len != b.len. return false
+    i = local USize 0
+    while i < a.len.
+        when toLower a[i] != toLower b[i]. return false
+        i <- i + 1
+    true
+
+;;; Parses a lowercase or uppercase `x86_64` register name (e.g. `"rax"`, `"xmm6"`, `"gs"`).
+public parseReg = fun name: ptr $Rn slice U8 -> opt reg/Register with [/mem/Read Rn].
+    i = local U8 0
+    while USize i < reg/reg_count.
+        r = reg/regFromRaw i orelse break
+        when eqlIgnoreCase name (reg/regName r). return r
+        i <- i + 1
+    null
+
+;;; Parses an `x86_64` mnemonic name (canonical Intel syntax plus standard aliases).
+public parseTag = fun name: ptr $Rn slice U8, has_ops: Bool -> opt inst/Tag with [/mem/Read Rn].
+    ;; Disambiguate string ops vs SSE ops sharing a mnemonic.
+    when not has_ops and eqlIgnoreCase name "movsd". return .movsd_str
+    when not has_ops and eqlIgnoreCase name "cmpsd". return .cmpsd_str
+    ;; Standard Intel/GAS aliases.
+    when eqlIgnoreCase name "jz". return .je
+    when eqlIgnoreCase name "jnz". return .jne
+    when eqlIgnoreCase name "jc" or eqlIgnoreCase name "jnae". return .jb
+    when eqlIgnoreCase name "jnc" or eqlIgnoreCase name "jnb". return .jae
+    when eqlIgnoreCase name "jna". return .jbe
+    when eqlIgnoreCase name "jnbe". return .ja
+    when eqlIgnoreCase name "jnge". return .jl
+    when eqlIgnoreCase name "jnl". return .jge
+    when eqlIgnoreCase name "jng". return .jle
+    when eqlIgnoreCase name "jnle". return .jg
+    when eqlIgnoreCase name "jpe". return .jp
+    when eqlIgnoreCase name "jpo". return .jnp
+    when eqlIgnoreCase name "cmovz". return .cmove
+    when eqlIgnoreCase name "cmovnz". return .cmovne
+    when eqlIgnoreCase name "cmovc" or eqlIgnoreCase name "cmovnae". return .cmovb
+    when eqlIgnoreCase name "cmovnc" or eqlIgnoreCase name "cmovnb". return .cmovae
+    when eqlIgnoreCase name "cmovna". return .cmovbe
+    when eqlIgnoreCase name "cmovnbe". return .cmova
+    when eqlIgnoreCase name "cmovnge". return .cmovl
+    when eqlIgnoreCase name "cmovnl". return .cmovge
+    when eqlIgnoreCase name "cmovng". return .cmovle
+    when eqlIgnoreCase name "cmovnle". return .cmovg
+    when eqlIgnoreCase name "setz". return .sete
+    when eqlIgnoreCase name "setnz". return .setne
+    when eqlIgnoreCase name "setc" or eqlIgnoreCase name "setnae". return .setb
+    when eqlIgnoreCase name "setnc" or eqlIgnoreCase name "setnb". return .setae
+    when eqlIgnoreCase name "setna". return .setbe
+    when eqlIgnoreCase name "setnbe". return .seta
+    when eqlIgnoreCase name "setnge". return .setl
+    when eqlIgnoreCase name "setnl". return .setge
+    when eqlIgnoreCase name "setng". return .setle
+    when eqlIgnoreCase name "setnle". return .setg
+    when eqlIgnoreCase name "sal". return .shl
+    when eqlIgnoreCase name "retq". return .ret
+    i = local USize 0
+    while i < inst/tag_count.
+        when eqlIgnoreCase name tbl/tag_names[i].
+            return /unsafe/eraseAction (/refl/bitCast inst/Tag (/instr/castWrap U16 i))
+        i <- i + 1
+    null
+
+private isBranchTag = fun tag: inst/Tag -> Bool.
+    v = U16 tag
+    v >= 110 and v <= 131
+
+private Cursor = fun R: Region -> Type.
+    struct {
+        .src: ptr R slice U8
+        .pos: USize = 0
+        .base_off: USize = 0
+    }
+
+private skipWs = fun c: ptr $Rc (Cursor $Rs) -> () with [/mem/Read Rs, /mem/ReadWrite Rc].
+    while c.pos < c.src.len and isSpace c.src[c.pos].
+        c.pos <- c.pos + 1
+
+private parseIntLiteral = fun c: ptr $Rc (Cursor $Rs) -> opt I64 with [
+    /mem/Read Rs
+    /mem/ReadWrite Rc
+].
+    skipWs c
+    save : USize = c.pos
+    when c.pos >= c.src.len. return null
+    neg = local false
+    if c.src[c.pos] == '-'.
+        neg <- true
+        c.pos <- c.pos + 1
+    else when c.src[c.pos] == '+'.
+        c.pos <- c.pos + 1
+    skipWs c
+    when c.pos >= c.src.len or not isDigit c.src[c.pos].
+        c.pos <- save
+        return null
+
+    v = local U64 0
+    if
+        c.pos + 2 <= c.src.len
+        c.src[c.pos] == '0'
+        c.src[c.pos + 1] == 'x' or c.src[c.pos + 1] == 'X'
+    .
+        c.pos <- c.pos + 2
+        got = local false
+        while c.pos < c.src.len.
+            b = c.src[c.pos]
+            if b >= '0' and b <= '9'.
+                v <- (v bshl 4) bor U64 (b - '0')
+                got <- true
+            else if b >= 'a' and b <= 'f'.
+                v <- (v bshl 4) bor U64 (b - 'a' + 10)
+                got <- true
+            else if b >= 'A' and b <= 'F'.
+                v <- (v bshl 4) bor U64 (b - 'A' + 10)
+                got <- true
+            else
+                break
+            c.pos <- c.pos + 1
+        unless got.
+            c.pos <- save
+            return null
+    else
+        while c.pos < c.src.len and isDigit c.src[c.pos].
+            v <- /instr/addWrap U64 (/instr/mulWrap U64 v 10) (U64 (c.src[c.pos] - '0'))
+            c.pos <- c.pos + 1
+    if neg. /refl/bitCast I64 (/instr/subWrap U64 0 v)
+    else /refl/bitCast I64 v
+
+private readWord = fun c: ptr $Rc (Cursor $Rs) -> ptr Rs slice U8 with [
+    /mem/Read Rs
+    /mem/ReadWrite Rc
+].
+    skipWs c
+    start : USize = c.pos
+    while c.pos < c.src.len and isIdentChar c.src[c.pos].
+        c.pos <- c.pos + 1
+    c.src[start ..< c.pos]
+
+private ParsedOpRef = struct {
+    .kind: U8 = 0 ;; 0=none, 1=local_label, 2=ext_sym_rel, 3=ext_sym_rip
+    .start: U32 = 0
+    .len: U32 = 0
+    .addend: I32 = 0
+}
+
+private parseSymPlaceholder = fun c: ptr $Rc (Cursor $Rs) -> opt (struct { .start: U32, .len: U32 })
+    with [/mem/Read Rs, /mem/ReadWrite Rc].
+        skipWs c
+        when c.pos >= c.src.len or c.src[c.pos] != '{'. return null
+        s0 = c.pos + 1
+        p = local s0
+        while p < c.src.len and c.src[p] != '}'.
+            p <- p + 1
+        when p >= c.src.len or p == s0. return null
+        c.pos <- p + 1
+        { .start = /instr/castWrap U32 (c.base_off + s0), .len = /instr/castWrap U32 (p - s0) }
+
+private parseMemSizePrefix = fun c: ptr $Rc (Cursor $Rs) -> inst/MemSize with [
+    /mem/Read Rs
+    /mem/ReadWrite Rc
+].
+    save : USize = c.pos
+    w = readWord c
+    sz : opt inst/MemSize = if eqlIgnoreCase w "byte". .byte
+        else if eqlIgnoreCase w "word". .word
+        else if eqlIgnoreCase w "dword". .dword
+        else if eqlIgnoreCase w "qword". .qword
+        else if eqlIgnoreCase w "xmmword" or eqlIgnoreCase w "oword". .xmmword
+        else null
+    when sz is val msz.
+        save2 : USize = c.pos
+        w2 = readWord c
+        when eqlIgnoreCase w2 "ptr". return msz
+        c.pos <- save2
+        skipWs c
+        when c.pos < c.src.len and (c.src[c.pos] == '[' or isAlpha c.src[c.pos]).
+            return msz
+    c.pos <- save
+    .none
+
+private parseOperand = fun
+    c: ptr $Rc (Cursor $Rs)
+    tag: inst/Tag
+    out_op: ptr $Ro inst/Operand
+    out_ref: ptr $Rref ParsedOpRef
+-> Bool with [/mem/Read Rs, /mem/ReadWrite Rc, /mem/ReadWrite Ro, /mem/ReadWrite Rref].
+    skipWs c
+    when c.pos >= c.src.len. return false
+
+    ;; External symbol placeholder `{sym}` for `call {sym}` / `jmp {sym}`.
+    when parseSymPlaceholder c is val sp.
+        out_op.* <- .rel 0x12345678
+        out_ref.* <- ParsedOpRef{ .kind = 2, .start = sp.start, .len = sp.len, .addend = -4 }
+        return true
+
+    ;; Relative literal `.+0x...` / `.-0x...` (matches `format.tess`).
+    when
+        c.pos + 2 <= c.src.len
+        c.src[c.pos] == '.'
+        c.src[c.pos + 1] == '+' or c.src[c.pos + 1] == '-'
+    .
+        c.pos <- c.pos + 1
+        iv = parseIntLiteral c orelse return false
+        out_op.* <- .rel (/instr/castWrap I32 iv)
+        return true
+
+    ;; Memory operand: `[size ptr] [seg:] [ ... ]`
+    save_mem : USize = c.pos
+    msz = parseMemSizePrefix c
+    skipWs c
+    seg_opt = local (opt reg/Register) null
+    save_seg : USize = c.pos
+    sw = readWord c
+    skipWs c
+    if sw.len > 0 and c.pos < c.src.len and c.src[c.pos] == ':'.
+        sr = parseReg sw orelse do
+            c.pos <- save_mem
+            return false
+        unless reg/regIsSeg sr.
+            c.pos <- save_mem
+            return false
+        seg_opt <- sr
+        c.pos <- c.pos + 1
+        skipWs c
+    else
+        c.pos <- save_seg
+
+    when c.pos < c.src.len and c.src[c.pos] == '['.
+        c.pos <- c.pos + 1
+        m = local inst/Mem{ .size = msz, .seg = seg_opt }
+        disp = local I64 0
+        sign = local I64 1
+        first = local true
+        while true.
+            skipWs c
+            when c.pos >= c.src.len. return false
+            when c.src[c.pos] == ']'.
+                c.pos <- c.pos + 1
+                break
+            if not first.
+                if c.src[c.pos] == '+'.
+                    sign <- 1
+                    c.pos <- c.pos + 1
+                else if c.src[c.pos] == '-'.
+                    sign <- -1
+                    c.pos <- c.pos + 1
+                else
+                    return false
+            else
+                when c.src[c.pos] == '-'.
+                    sign <- -1
+                    c.pos <- c.pos + 1
+                when c.src[c.pos] == '+'.
+                    sign <- 1
+                    c.pos <- c.pos + 1
+            first <- false
+            skipWs c
+
+            ;; Symbol inside `[rip + {sym}]`.
+            when parseSymPlaceholder c is val sp2.
+                when sign < 0 or m.base != .rip. return false
+                out_ref.* <- ParsedOpRef{ .kind = 3, .start = sp2.start, .len = sp2.len, .addend = -4 }
+                continue
+
+            save_t : USize = c.pos
+            when parseIntLiteral c is val iv.
+                disp <- disp + sign * iv
+                continue
+            c.pos <- save_t
+
+            rw = readWord c
+            r = parseReg rw orelse return false
+            when sign < 0. return false
+            skipWs c
+            if c.pos < c.src.len and c.src[c.pos] == '*'.
+                c.pos <- c.pos + 1
+                sc = parseIntLiteral c orelse return false
+                when sc != 1 and sc != 2 and sc != 4 and sc != 8. return false
+                m.index <- r
+                m.scale <- /instr/castWrap U8 sc
+            else if m.base == null.
+                m.base <- r
+            else if m.index == null.
+                m.index <- r
+                m.scale <- 1
+            else
+                return false
+
+        m.disp <- /instr/castWrap I32 disp
+        when out_ref.kind == 3.
+            out_ref.addend <- /instr/castWrap I32 (disp - 4)
+            m.disp <- 0
+        out_op.* <- .mem m
+        return true
+
+    when msz != .none or seg_opt != null.
+        return false
+    c.pos <- save_mem
+
+    ;; Numeric forward/backward local label (`1f` / `1b`) on branch instructions.
+    when isBranchTag tag and isDigit c.src[c.pos].
+        save_nl : USize = c.pos
+        while c.pos < c.src.len and isDigit c.src[c.pos].
+            c.pos <- c.pos + 1
+        when c.pos < c.src.len and (c.src[c.pos] == 'f' or c.src[c.pos] == 'b').
+            c.pos <- c.pos + 1
+            out_op.* <- .rel 0x12345678
+            out_ref.* <- ParsedOpRef{
+                .kind = 1
+                .start = /instr/castWrap U32 (c.base_off + save_nl)
+                .len = /instr/castWrap U32 (c.pos - save_nl)
+            }
+            return true
+        c.pos <- save_nl
+
+    ;; Immediate integer literal.
+    when parseIntLiteral c is val imm_v.
+        if isBranchTag tag.
+            out_op.* <- .rel (/instr/castWrap I32 imm_v)
+        else
+            out_op.* <- .imm imm_v
+        return true
+
+    ;; Register or local label identifier.
+    save_w : USize = c.pos
+    w = readWord c
+    when w.len == 0. return false
+    when parseReg w is val r.
+        out_op.* <- .reg r
+        return true
+    when isBranchTag tag.
+        out_op.* <- .rel 0x12345678
+        out_ref.* <- ParsedOpRef{
+            .kind = 1
+            .start = /instr/castWrap U32 (c.base_off + save_w)
+            .len = /instr/castWrap U32 w.len
+        }
+        return true
+    false
+
+private parseLineInst = fun
+    line: ptr $Rs slice U8
+    base_off: USize
+    out_ix: ptr $Ri inst/Instruction
+    out_ref: ptr $Rref ParsedOpRef
+-> Bool with [/mem/Read Rs, /mem/ReadWrite Ri, /mem/ReadWrite Rref].
+    c = local (Cursor Rs){ .src = line, .pos = 0, .base_off = base_off }
+    pfx = local U16 0
+
+    ;; Optional legacy prefixes (`lock`, `rep`, `repne`, `repe`, `repz`, `repnz`).
+    while true.
+        save : USize = c.pos
+        w = readWord @c
+        if eqlIgnoreCase w "lock".
+            pfx <- pfx bor bits/PFX_LOCK
+        else if eqlIgnoreCase w "rep" or eqlIgnoreCase w "repe" or eqlIgnoreCase w "repz".
+            pfx <- pfx bor bits/PFX_REP
+        else if eqlIgnoreCase w "repne" or eqlIgnoreCase w "repnz".
+            pfx <- pfx bor bits/PFX_REPNE
+        else
+            c.pos <- save
+            break
+
+    mn = readWord @c
+    when mn.len == 0. return false
+    skipWs @c
+    has_ops = c.pos < c.src.len
+    tag = parseTag mn has_ops orelse return false
+
+    ix = local inst/Instruction{ .tag = tag, .prefixes = pfx }
+    op_ref = local ParsedOpRef{}
+
+    when has_ops.
+        while true.
+            when ix.op_count >= 4. return false
+            op = local inst/Operand{ .none = () }
+            r1 = local ParsedOpRef{}
+            unless parseOperand @c tag @op @r1. return false
+            when r1.kind != 0.
+                when op_ref.kind != 0. return false
+                op_ref <- r1
+            ix.ops[USize ix.op_count] <- op
+            ix.op_count <- ix.op_count + 1
+            skipWs @c
+            when c.pos >= c.src.len. break
+            when c.src[c.pos] != ','. return false
+            c.pos <- c.pos + 1
+
+    ;; Infer missing `.size` on memory operands when unambiguous from a sibling register or jump/call.
+    when ix.op_count == 1 and (tag == .jmp or tag == .call or tag == .push or tag == .pop).
+        when ix.ops[0] is .mem m, m.size == .none.
+            m2 = local m
+            m2.size <- .qword
+            ix.ops[0] <- .mem m2
+    when ix.op_count >= 2.
+        reg_sz = local (.none : inst/MemSize)
+        k = local USize 0
+        while k < USize ix.op_count.
+            when ix.ops[k] is .reg r.
+                w = reg/regWidth r
+                reg_sz <- if w == 8. .byte
+                    else if w == 16. .word
+                    else if w == 32. .dword
+                    else if w == 64. .qword
+                    else if w == 128. .xmmword
+                    else .none
+            k <- k + 1
+        when reg_sz != .none and tag != .lea and tag != .movzx and tag != .movsx and tag != .movsxd.
+            k2 = local USize 0
+            while k2 < USize ix.op_count.
+                when ix.ops[k2] is .mem m, m.size == .none.
+                    m2 = local m
+                    m2.size <- reg_sz
+                    ix.ops[k2] <- .mem m2
+                k2 <- k2 + 1
+
+    out_ix.* <- ix
+    out_ref.* <- op_ref
+    true
+
+;;; Parses a single Intel-syntax `x86_64` instruction into an `Instruction`.
+public parseInstruction = fun line: ptr $Rs slice U8 -> opt inst/Instruction with [/mem/Read Rs].
+    ix = local inst/Instruction{}
+    op_ref = local ParsedOpRef{}
+    if parseLineInst line 0 @ix @op_ref and op_ref.kind == 0. ix else null
+
+private LabelDef = struct {
+    .name_start: U32 = 0
+    .name_len: U32 = 0
+    .byte_off: U32 = 0
+}
+
+private LocalPatch = struct {
+    .patch_off: U32 = 0
+    .next_pc: U32 = 0
+    .inst_off: U32 = 0
+    .name_start: U32 = 0
+    .name_len: U32 = 0
+    .line: U32 = 0
+}
+
+private patchI32Le = fun bs: ptr $Rb slice U8, off: USize, v: I32 -> () with [/mem/ReadWrite Rb].
+    u = /refl/bitCast U32 v
+    bs[off] <- /instr/castWrap U8 (u band 0xFF)
+    bs[off + 1] <- /instr/castWrap U8 ((u bshr 8) band 0xFF)
+    bs[off + 2] <- /instr/castWrap U8 ((u bshr 16) band 0xFF)
+    bs[off + 3] <- /instr/castWrap U8 ((u bshr 24) band 0xFF)
+
+private stripComment = fun s: ptr $Rs slice U8 -> ptr Rs slice U8 with [/mem/Read Rs].
+    i = local USize 0
+    while i < s.len.
+        when s[i] == '#' or (s[i] == '/' and i + 1 < s.len and s[i + 1] == '/').
+            return s[0 ..< i]
+        i <- i + 1
+    s
+
+private trimBounds = fun src: ptr $Rs slice U8, start0: USize, end0: USize -> struct { .start: USize, .end: USize }
+    with [/mem/Read Rs].
+        s = local start0
+        e = local end0
+        while s < e and isSpace src[s]. s <- s + 1
+        while e > s and isSpace src[e - 1]. e <- e - 1
+        { .start = s, .end = e }
+
+;;; Assembles a multi-line `x86_64` Intel-syntax assembly block into machine code bytes and external symbol fixups.
+public assembleBlock = fun R: Region, src: ptr $Rs slice U8 -> AssembleResult R
+    with [/mem/Read Rs, /mem/ReadWrite R, /mem/Alloc R, /ctrl/Err].
+        res = local (AssembleResult R){}
+        unwind defer res.deinit ()
+
+        labels = local (/mem/ArrayList R LabelDef).empty
+        defer labels.deinit ()
+        patches = local (/mem/ArrayList R LocalPatch).empty
+        defer patches.deinit ()
+
+        line_no = local U32 1
+        pos = local USize 0
+        while pos < src.len.
+            seg_start : USize = pos
+            while pos < src.len and src[pos] != '\n' and src[pos] != ';'.
+                pos <- pos + 1
+            is_nl = pos < src.len and src[pos] == '\n'
+            seg_end : USize = pos
+            when pos < src.len. pos <- pos + 1
+
+            raw = stripComment src[seg_start ..< seg_end]
+            tb = trimBounds src seg_start (seg_start + raw.len)
+            cur_s = local tb.start
+            cur_e = tb.end
+
+            ;; Consume zero or more leading labels (`name:`, `.L1:`, `1:`).
+            while cur_s < cur_e.
+                p = local cur_s
+                while p < cur_e and isIdentChar src[p].
+                    p <- p + 1
+                if p > cur_s and p < cur_e and src[p] == ':'.
+                    labels.append LabelDef{
+                        .name_start = /instr/castWrap U32 cur_s
+                        .name_len = /instr/castWrap U32 (p - cur_s)
+                        .byte_off = /instr/castWrap U32 (res.bytes.len ())
+                    }
+                    cur_s <- p + 1
+                    while cur_s < cur_e and isSpace src[cur_s].
+                        cur_s <- cur_s + 1
+                else
+                    break
+
+            when cur_s < cur_e.
+                ix = local inst/Instruction{}
+                op_ref = local ParsedOpRef{}
+                unless parseLineInst src[cur_s ..< cur_e] cur_s @ix @op_ref.
+                    res.ok <- false
+                    res.err_line <- line_no
+                    res.err_msg <- "invalid x86_64 assembly instruction"
+                    return res
+                inst_off = /instr/castWrap U32 (res.bytes.len ())
+                eb = match enc/encode ix.
+                    .okay e => e
+                    .error _ => do
+                        res.ok <- false
+                        res.err_line <- line_no
+                        res.err_msg <- "failed to encode x86_64 assembly instruction"
+                        return res
+                eb_l = local eb
+                res.bytes.appendSlice (eb_l.slice ())
+                next_pc = /instr/castWrap U32 (res.bytes.len ())
+
+                if op_ref.kind == 1.
+                    when next_pc < inst_off + 4.
+                        res.ok <- false
+                        res.err_line <- line_no
+                        res.err_msg <- "encoded branch too short for rel32 patch"
+                        return res
+                    patches.append LocalPatch{
+                        .patch_off = next_pc - 4
+                        .next_pc = next_pc
+                        .inst_off = inst_off
+                        .name_start = op_ref.start
+                        .name_len = op_ref.len
+                        .line = line_no
+                    }
+                else if op_ref.kind == 2.
+                    ;; Zero the rel32 placeholder for external call/jmp relocation.
+                    when next_pc < inst_off + 4.
+                        res.ok <- false
+                        res.err_line <- line_no
+                        res.err_msg <- "encoded symbol branch too short for rel32 fixup"
+                        return res
+                    patchI32Le (res.bytes.slice ()) (USize (next_pc - 4)) 0
+                    res.fixups.append AsmFixup{
+                        .offset = next_pc - 4
+                        .addend = op_ref.addend
+                        .kind = if ix.tag == .call. .rel32_call else .rel32_jmp
+                        .sym_start = op_ref.start
+                        .sym_len = op_ref.len
+                    }
+                else when op_ref.kind == 3.
+                    when next_pc < inst_off + 4.
+                        res.ok <- false
+                        res.err_line <- line_no
+                        res.err_msg <- "encoded RIP-relative instruction too short for rel32 fixup"
+                        return res
+                    res.fixups.append AsmFixup{
+                        .offset = next_pc - 4
+                        .addend = op_ref.addend
+                        .kind = .rip_rel32
+                        .sym_start = op_ref.start
+                        .sym_len = op_ref.len
+                    }
+
+            when is_nl. line_no <- line_no + 1
+
+        ;; Resolve all local label patches (supporting both named labels and GNU `1f`/`1b` numeric labels).
+        l_sl = labels.slice ()
+        p_sl = patches.slice ()
+        pi = local USize 0
+        while pi < p_sl.len.
+            pt = p_sl[pi]
+            ref_nm = src[USize pt.name_start ..< USize pt.name_start + USize pt.name_len]
+            is_num_fwd = ref_nm.len >= 2 and isDigit ref_nm[0] and ref_nm[ref_nm.len - 1] == 'f'
+            is_num_bwd = ref_nm.len >= 2 and isDigit ref_nm[0] and ref_nm[ref_nm.len - 1] == 'b'
+            target_off = local (opt U32) null
+
+            if is_num_fwd.
+                num_nm = ref_nm[0 ..< ref_nm.len - 1]
+                li = local USize 0
+                while li < l_sl.len.
+                    lnm = src[USize l_sl[li].name_start ..< USize l_sl[li].name_start + USize l_sl[li].name_len]
+                    when l_sl[li].byte_off > pt.inst_off and /str/eql lnm num_nm.
+                        target_off <- l_sl[li].byte_off
+                        break
+                    li <- li + 1
+            else if is_num_bwd.
+                num_nm = ref_nm[0 ..< ref_nm.len - 1]
+                li = local USize 0
+                while li < l_sl.len.
+                    lnm = src[USize l_sl[li].name_start ..< USize l_sl[li].name_start + USize l_sl[li].name_len]
+                    when l_sl[li].byte_off <= pt.inst_off and /str/eql lnm num_nm.
+                        target_off <- l_sl[li].byte_off
+                    li <- li + 1
+            else
+                li = local USize 0
+                while li < l_sl.len.
+                    lnm = src[USize l_sl[li].name_start ..< USize l_sl[li].name_start + USize l_sl[li].name_len]
+                    when /str/eql lnm ref_nm.
+                        target_off <- l_sl[li].byte_off
+                        break
+                    li <- li + 1
+
+            if target_off is val toff.
+                diff = I64 toff - I64 pt.next_pc
+                patchI32Le (res.bytes.slice ()) (USize pt.patch_off) (/instr/castWrap I32 diff)
+            else
+                res.ok <- false
+                res.err_line <- pt.line
+                res.err_msg <- "undefined local label in x86_64 inline assembly"
+                return res
+            pi <- pi + 1
+
+        res

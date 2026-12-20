@@ -129,6 +129,8 @@ private runTestTarget = fun
     defer x86_t.deinit ()
     arm_t = local ctx.path "test/aarch64_test.tess"
     defer arm_t.deinit ()
+    parse_t = local ctx.path "test/parse_test.tess"
+    defer parse_t.deinit ()
 
     cmd = local ctx.tessCmd ()
     defer cmd.deinit ()
@@ -140,6 +142,7 @@ private runTestTarget = fun
     ctx.addStdlibFlag @cmd
     cmd.arg (x86_t.slice ())
     cmd.arg (arm_t.slice ())
+    cmd.arg (parse_t.slice ())
     cmd.setCwd (ctx.rootDir ())
     ctx.runChecked @cmd "ISA unit and property tests failed"
 

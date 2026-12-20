@@ -1,0 +1,135 @@
+;;; Freestanding unit & round-trip tests for the `x86_64` Intel-syntax and `aarch64` ARM-UAL
+;;; text parsers and block assemblers (`mica/src/{x86_64,aarch64}/parse.tess`).
+
+t = /testing
+x64 = ~/x86_64/mod
+a64 = ~/aarch64/mod
+
+private test_heap = shared (array 2097152 U8) undefined
+
+private withHeap = fun body: fun () -> () with [
+    /mem/Alloc 'Shared
+    /mem/ReadWrite 'Shared
+    /ctrl/Err
+] -> ()
+    with [/mem/ReadWrite 'Shared, /ctrl/Err].
+        fl = local (/mem/FreeListAllocator 'Shared).empty
+        t/expect. fl.initSlice test_heap[0 ..< 2097152]
+        fl.run body
+
+test x64_parse_format_roundtrip = fun () -> () with [/ctrl/Err].
+    samples = local [
+        x64/Instruction.binary .mov (.reg .rax) (.reg .rdi)
+        x64/Instruction.binary .lea (.reg .rcx) (.mem (x64/Mem.baseDisp .none .rsp 8))
+        x64/Instruction.binary .mov (.mem (x64/Mem.baseDisp .qword .rdi 56)) (.reg .rax)
+        x64/Instruction.binary .mov (.reg .rax) (.mem x64/Mem{ .seg = .gs, .disp = 8, .size = .qword })
+        x64/Instruction.binary .movups (.mem (x64/Mem.baseDisp .xmmword .rcx 96)) (.reg .xmm6)
+        x64/Instruction.binary .xor (.reg .ebp) (.reg .ebp)
+        x64/Instruction.binary .and (.reg .rsp) (.imm (-16))
+        x64/Instruction.unary .jmp (.mem (x64/Mem.baseDisp .qword .rsi 56))
+        x64/Instruction.zero .syscall
+        x64/Instruction.zero .ud2
+        x64/Instruction.zero .ret
+    ]
+    buf = local [U8 0] ** 128
+    i = local USize 0
+    while i < samples.len.
+        orig = match x64/encode samples[i].
+            .okay e => e
+            .error _ => /ctrl/fail 'X64EncFail "failed to encode sample"
+        n = x64/formatToSlice (@buf)[0 ..< 128] samples[i] x64/FormatOptions{}
+        parsed = x64/parse/parseInstruction (@buf)[0 ..< n] orelse do
+            /ctrl/fail 'X64ParseFail "failed to re-parse formatted x86_64 instruction"
+        reenc = match x64/encode parsed.
+            .okay e => e
+            .error _ => /ctrl/fail 'X64ReencFail "failed to re-encode parsed x86_64 instruction"
+        orig_l = local orig
+        reenc_l = local reenc
+        t/expect. /mem/eql (orig_l.slice ()) (reenc_l.slice ())
+        i <- i + 1
+
+test x64_assemble_block_runtime_stubs_and_labels = fun () -> () with [
+    /mem/ReadWrite 'Shared
+    /ctrl/Err
+].
+    withHeap. fun ().
+        ;; SysV x86_64 `tess_ctx_switch` + `tess_linux_clone_asm` + `_start`
+        src = "mov rax, [rsp]\nlea rcx, [rsp + 8]\nmov [rdi + 0], rcx\nmov [rdi + 8], rbp\nmov [rdi + 16], rbx\nmov [rdi + 24], r12\nmov [rdi + 32], r13\nmov [rdi + 40], r14\nmov [rdi + 48], r15\nmov [rdi + 56], rax\nmov rsp, [rsi + 0]\nmov rbp, [rsi + 8]\nmov rbx, [rsi + 16]\nmov r12, [rsi + 24]\nmov r13, [rsi + 32]\nmov r14, [rsi + 40]\nmov r15, [rsi + 48]\njmp qword ptr [rsi + 56]\n"
+        res = local x64/parse/assembleBlock 'Shared src
+        defer res.deinit ()
+        unless res.ok. /ctrl/fail 'X64Asm1 res.err_msg
+        t/expect. res.bytes.len () > 30
+        t/expect. res.fixups.len () == 0
+
+        ;; Local numeric labels (`1f`) + external symbol call (`call {entry}`)
+        src2 = "mov eax, 56\nsyscall\ntest rax, rax\njnz 1f\nxor ebp, ebp\npop rax\npop rdi\ncall {tramp}\nmov eax, 60\nsyscall\nud2\n1:\nret\n"
+        res2 = local x64/parse/assembleBlock 'Shared src2
+        defer res2.deinit ()
+        unless res2.ok. /ctrl/fail 'X64Asm2 res2.err_msg
+        t/expect. res2.fixups.len () == 1
+        f0 = (res2.fixups.slice ())[0]
+        t/expect. f0.kind == .rel32_call
+        t/expect. /str/eql src2[USize f0.sym_start ..< USize f0.sym_start + USize f0.sym_len] "tramp"
+
+        ;; Win64 `gs:[8]` + `movups` XMM save/restore
+        src3 = "mov rax, qword ptr gs:[8]\nmov [rcx + 80], rax\nmovups xmmword ptr [rcx + 96], xmm6\nmovups xmm6, xmmword ptr [rdx + 96]\njmp qword ptr [rdx + 72]\n"
+        res3 = local x64/parse/assembleBlock 'Shared src3
+        defer res3.deinit ()
+        unless res3.ok. /ctrl/fail 'X64Asm3 res3.err_msg
+        t/expect. res3.bytes.len () > 16
+
+test a64_parse_format_roundtrip = fun () -> () with [/ctrl/Err].
+    samples = local [
+        a64/Instruction{ .op = .stp, .rd = .x19, .rm = .x20, .rn = .x0, .imm = 0, .addr_mode = .signed_off }
+        a64/Instruction{ .op = .stp, .rd = .x29, .rm = .x30, .rn = .x0, .imm = 80, .addr_mode = .signed_off }
+        a64/Instruction{ .op = .stp_fp, .rd = .d8, .rm = .d9, .rn = .x0, .imm = 104, .addr_mode = .signed_off }
+        a64/Instruction{ .op = .ldp, .rd = .x9, .rm = .x0, .rn = .sp, .imm = 16, .addr_mode = .post }
+        a64/Instruction.movReg .x9 .sp
+        a64/Instruction.movReg .sp .x9
+        a64/Instruction{ .op = .mrs, .rd = .x0, .imm2 = a64/reg/SYS_TPIDR_EL0 }
+        a64/Instruction{ .op = .msr, .rd = .x0, .imm2 = a64/reg/SYS_TPIDR_EL0 }
+        a64/Instruction{ .op = .svc, .imm = 0 }
+        a64/Instruction{ .op = .brk, .imm = 0 }
+        a64/Instruction{ .op = .dmb, .imm = 11 }
+        a64/Instruction{ .op = .blr, .rn = .x9 }
+        a64/Instruction.ret .x30
+    ]
+    buf = local [U8 0] ** 128
+    i = local USize 0
+    while i < samples.len.
+        orig = match a64/encode samples[i].
+            .okay w => w
+            .error _ => /ctrl/fail 'A64EncFail "failed to encode sample"
+        n = a64/formatToSlice (@buf)[0 ..< 128] samples[i] a64/FormatOptions{}
+        parsed = a64/parse/parseInstruction (@buf)[0 ..< n] orelse do
+            /ctrl/fail 'A64ParseFail "failed to re-parse formatted aarch64 instruction"
+        reenc = match a64/encode parsed.
+            .okay w => w
+            .error _ => /ctrl/fail 'A64ReencFail "failed to re-encode parsed aarch64 instruction"
+        t/expect. orig == reenc
+        i <- i + 1
+
+test a64_assemble_block_runtime_stubs_and_labels = fun () -> () with [
+    /mem/ReadWrite 'Shared
+    /ctrl/Err
+].
+    withHeap. fun ().
+        ;; AArch64 `tess_linux_clone_asm` + `bl {tramp}`
+        src = "sub x1, x1, #16\nstp x5, x6, [x1]\nmov x8, #220\nsvc #0\ncbnz x0, 1f\nmov x29, #0\nldp x9, x0, [sp], #16\nblr x9\nmov x0, #0\nmov x8, #93\nsvc #0\nbrk #0\n1:\nret\n"
+        res = local a64/parse/assembleBlock 'Shared src
+        defer res.deinit ()
+        unless res.ok. /ctrl/fail 'X64Asm1 res.err_msg
+        t/expectEqual (USize 52) (res.bytes.len ())
+        t/expect. res.fixups.len () == 0
+
+        ;; External `bl {entry}` + `msr tpidr_el0, x0`
+        src2 = "msr tpidr_el0, x0\nbl {start_c}\nbrk #0\n"
+        res2 = local a64/parse/assembleBlock 'Shared src2
+        defer res2.deinit ()
+        unless res2.ok. /ctrl/fail 'X64Asm2 res2.err_msg
+        t/expect. res2.bytes.len () == 12
+        t/expect. res2.fixups.len () == 1
+        f0 = (res2.fixups.slice ())[0]
+        t/expect. f0.kind == .call26
+        t/expect. f0.offset == 4
+        t/expect. /str/eql src2[USize f0.sym_start ..< USize f0.sym_start + USize f0.sym_len] "start_c"

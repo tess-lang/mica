@@ -7,6 +7,7 @@ public table = ~/x86_64/table
 public enc = ~/x86_64/encode
 public dec = ~/x86_64/decode
 public fmt = ~/x86_64/format
+public parse = ~/x86_64/parse
 
 public Register = reg/Register
 public regName = reg/regName
