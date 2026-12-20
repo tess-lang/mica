@@ -1,4 +1,4 @@
-;;; Standalone C11 static/shared library facade (`libmica_aarch64`) with zero dynamic allocations.
+;;; Standalone C11 static/shared library facade (`libmica_a64`) with zero dynamic allocations.
 
 reg = ~/aarch64/reg
 bits = ~/aarch64/bits
@@ -8,13 +8,13 @@ enc = ~/aarch64/encode
 dec = ~/aarch64/decode
 fmt = ~/aarch64/format
 
-private lib_version = "0.1.0"
+private lib_version = "0.3.0"
 
-;;; Caller-allocated opaque AArch64 instruction buffer (`mica_aarch64_inst_size()` bytes, `mica_aarch64_inst_align()` aligned).
-public MicaAarch64Inst = newtype Opaque
+;;; Caller-allocated opaque AArch64 instruction buffer (`ma64_inst_size()` bytes, `ma64_inst_align()` aligned).
+public Ma64Inst = newtype Opaque
 
 ;;; Bitmask flags controlling ARM UAL disassembly formatting.
-public MicaAarch64FormatFlags = enum [/attr/backing U32] {
+public Ma64FormatFlags = enum [/attr/backing U32] {
     .none = 0
     .no_aliases = 1
     .resolve_pc = 2
@@ -22,19 +22,19 @@ public MicaAarch64FormatFlags = enum [/attr/backing U32] {
 }
 
 ;;; Canonical AArch64 instruction opcode.
-public MicaAarch64Op = newtype inst/Op
+public Ma64Op = newtype inst/Op
 
 ;;; Architectural AArch64 register identifier (`X`, `W`, `B`, `H`, `S`, `D`, `Q`, and `V` banks).
-public MicaAarch64Reg = newtype reg/Reg
+public Ma64Reg = newtype reg/Reg
 
 ;;; ARMv8-A 4-bit condition code (`0..15`).
-public MicaAarch64Cond = newtype inst/Cond
+public Ma64Cond = newtype inst/Cond
 
 ;;; Load/Store addressing mode.
-public MicaAarch64AddrMode = newtype inst/AddrMode
+public Ma64AddrMode = newtype inst/AddrMode
 
 ;;; AdvSIMD (NEON) vector arrangement qualifier.
-public MicaAarch64Arrangement = newtype reg/Arrangement
+public Ma64Arrangement = newtype reg/Arrangement
 
 private sliceFromCIn = fun p: opt ptr 'CIn buffer U8, len: USize -> ptr 'CIn slice U8.
     if p is val ptr_v, len > 0.
@@ -58,10 +58,10 @@ private sliceFromCStrOut = fun p: opt ptr 'C buffer [/attr/sentinel 0] U8, len: 
 private asConstCStr = fun s: ptr 'Constant slice U8 -> /c/NonNullConstCStr.
     /unsafe/eraseAction (/refl/bitCast /c/NonNullConstCStr s.ptr)
 
-private castInstPtr = fun raw: ptr $R MicaAarch64Inst -> ptr R inst/Instruction.
+private castInstPtr = fun raw: ptr $R Ma64Inst -> ptr R inst/Instruction.
     /unsafe/eraseAction (/refl/bitCast (ptr R inst/Instruction) raw)
 
-private optsFromFlags = fun pc: U64, flags: MicaAarch64FormatFlags -> inst/FormatOptions.
+private optsFromFlags = fun pc: U64, flags: Ma64FormatFlags -> inst/FormatOptions.
     f = U32 flags
     inst/FormatOptions{
         .pc = if f band 2 != 0. pc else null
@@ -70,31 +70,31 @@ private optsFromFlags = fun pc: U64, flags: MicaAarch64FormatFlags -> inst/Forma
     }
 
 ;;; Returns the NUL-terminated library version string.
-public mica_aarch64_version = external "c"/"mica_aarch64_version"
+public ma64_version = external "c"/"ma64_version"
     fun () -> /c/NonNullConstCStr.
         lib_version.ptr
 
-;;; Returns the required byte size for a caller-allocated `MicaAarch64Inst` buffer.
-public mica_aarch64_inst_size = external "c"/"mica_aarch64_inst_size"
+;;; Returns the required byte size for a caller-allocated `Ma64Inst` buffer.
+public ma64_inst_size = external "c"/"ma64_inst_size"
     fun () -> USize.
         /refl/sizeOf inst/Instruction
 
-;;; Returns the required byte alignment for a caller-allocated `MicaAarch64Inst` buffer.
-public mica_aarch64_inst_align = external "c"/"mica_aarch64_inst_align"
+;;; Returns the required byte alignment for a caller-allocated `Ma64Inst` buffer.
+public ma64_inst_align = external "c"/"ma64_inst_align"
     fun () -> USize.
         USize (/refl/alignOf inst/Instruction)
 
 ;;; Resets an instruction buffer to `nop`.
-public mica_aarch64_inst_reset = external "c"/"mica_aarch64_inst_reset"
-    fun out_inst: opt ptr 'C MicaAarch64Inst -> () with [/mem/Write 'C].
+public ma64_inst_reset = external "c"/"ma64_inst_reset"
+    fun out_inst: opt ptr 'C Ma64Inst -> () with [/mem/Write 'C].
         when out_inst is val raw.
             p = castInstPtr raw
             p.* <- inst/Instruction{}
 
 ;;; Decodes a 32-bit AArch64 instruction word into `out_inst`.
 ;;; Returns `0` on success, or a negative error code on failure.
-public mica_aarch64_decode = external "c"/"mica_aarch64_decode"
-    fun word: U32, out_inst: opt ptr 'C MicaAarch64Inst -> I32 with [/mem/Write 'C].
+public ma64_decode = external "c"/"ma64_decode"
+    fun word: U32, out_inst: opt ptr 'C Ma64Inst -> I32 with [/mem/Write 'C].
         raw = out_inst orelse return -100
         match dec/decode word.
             .okay ix => do
@@ -105,8 +105,8 @@ public mica_aarch64_decode = external "c"/"mica_aarch64_decode"
 
 ;;; Decodes 4 little-endian bytes from `bytes[0..len]` into `out_inst`.
 ;;; Returns `4` on success, or a negative error code on failure.
-public mica_aarch64_decode_bytes = external "c"/"mica_aarch64_decode_bytes"
-    fun bytes: opt ptr 'CIn buffer U8, len: USize, out_inst: opt ptr 'C MicaAarch64Inst -> I32
+public ma64_decode_bytes = external "c"/"ma64_decode_bytes"
+    fun bytes: opt ptr 'CIn buffer U8, len: USize, out_inst: opt ptr 'C Ma64Inst -> I32
     with [/mem/Read 'CIn, /mem/Write 'C].
         raw = out_inst orelse return -100
         sl = sliceFromCIn bytes len
@@ -119,8 +119,8 @@ public mica_aarch64_decode_bytes = external "c"/"mica_aarch64_decode_bytes"
 
 ;;; Encodes `ix` into a 32-bit word written to `out_word`.
 ;;; Returns `0` on success, or a negative error code on failure.
-public mica_aarch64_encode = external "c"/"mica_aarch64_encode"
-    fun ix: opt ptr 'CIn MicaAarch64Inst, out_word: opt ptr 'C U32 -> I32
+public ma64_encode = external "c"/"ma64_encode"
+    fun ix: opt ptr 'CIn Ma64Inst, out_word: opt ptr 'C U32 -> I32
     with [/mem/Read 'CIn, /mem/Write 'C].
         raw = ix orelse return -100
         wp = out_word orelse return -100
@@ -133,8 +133,8 @@ public mica_aarch64_encode = external "c"/"mica_aarch64_encode"
 
 ;;; Encodes `ix` into 4 little-endian bytes inside `out_buf[0..out_cap]`.
 ;;; Returns `4` on success, or a negative error code on failure.
-public mica_aarch64_encode_bytes = external "c"/"mica_aarch64_encode_bytes"
-    fun ix: opt ptr 'CIn MicaAarch64Inst, out_buf: opt ptr 'C buffer U8, out_cap: USize -> I32
+public ma64_encode_bytes = external "c"/"ma64_encode_bytes"
+    fun ix: opt ptr 'CIn Ma64Inst, out_buf: opt ptr 'C buffer U8, out_cap: USize -> I32
     with [/mem/Read 'CIn, /mem/ReadWrite 'C].
         raw = ix orelse return -100
         p = castInstPtr raw
@@ -145,11 +145,11 @@ public mica_aarch64_encode_bytes = external "c"/"mica_aarch64_encode_bytes"
 
 ;;; Formats `ix` into NUL-terminated ARM UAL text inside `out_buf[0..out_cap]`.
 ;;; Returns formatted text length (excluding NUL), or negative on invalid pointer.
-public mica_aarch64_format = external "c"/"mica_aarch64_format"
+public ma64_format = external "c"/"ma64_format"
     fun
-        ix: opt ptr 'CIn MicaAarch64Inst
+        ix: opt ptr 'CIn Ma64Inst
         pc: U64
-        flags: MicaAarch64FormatFlags
+        flags: Ma64FormatFlags
         out_buf: opt ptr 'C buffer [/attr/sentinel 0] U8
         out_cap: USize
     -> I32 with [/mem/Read 'CIn, /mem/ReadWrite 'C].
@@ -165,11 +165,11 @@ public mica_aarch64_format = external "c"/"mica_aarch64_format"
 
 ;;; Decodes and formats a 32-bit AArch64 instruction word in one call.
 ;;; Returns formatted text length (`>= 0`) on success, or a negative error code on decode failure.
-public mica_aarch64_disasm_word = external "c"/"mica_aarch64_disasm_word"
+public ma64_disasm_word = external "c"/"ma64_disasm_word"
     fun
         word: U32
         pc: U64
-        flags: MicaAarch64FormatFlags
+        flags: Ma64FormatFlags
         out_buf: opt ptr 'C buffer [/attr/sentinel 0] U8
         out_cap: USize
     -> I32 with [/mem/ReadWrite 'C].
@@ -185,25 +185,25 @@ public mica_aarch64_disasm_word = external "c"/"mica_aarch64_disasm_word"
                 /instr/castWrap I32 written
 
 ;;; Returns the NUL-terminated base mnemonic for `op`.
-public mica_aarch64_op_name = external "c"/"mica_aarch64_op_name"
-    fun op: MicaAarch64Op -> /c/NonNullConstCStr.
+public ma64_op_name = external "c"/"ma64_op_name"
+    fun op: Ma64Op -> /c/NonNullConstCStr.
         if inst/opFromRaw (U16 (inst/Op op)) is val o. asConstCStr (tbl/opName o) else "invalid".ptr
 
 ;;; Returns the NUL-terminated register name for `reg_id`.
-public mica_aarch64_reg_name = external "c"/"mica_aarch64_reg_name"
-    fun reg_id: MicaAarch64Reg -> /c/NonNullConstCStr.
+public ma64_reg_name = external "c"/"ma64_reg_name"
+    fun reg_id: Ma64Reg -> /c/NonNullConstCStr.
         if reg/regFromRaw (U16 (reg/Reg reg_id)) is val r. asConstCStr (reg/regName r) else "invalid".ptr
 
-;;; Returns the `MicaAarch64Op` opcode of `ix`.
-public mica_aarch64_inst_op = external "c"/"mica_aarch64_inst_op"
-    fun ix: opt ptr 'C MicaAarch64Inst -> MicaAarch64Op with [/mem/Read 'C].
-        raw = ix orelse return MicaAarch64Op .adr
+;;; Returns the `Ma64Op` opcode of `ix`.
+public ma64_inst_op = external "c"/"ma64_inst_op"
+    fun ix: opt ptr 'C Ma64Inst -> Ma64Op with [/mem/Read 'C].
+        raw = ix orelse return Ma64Op .adr
         p = castInstPtr raw
-        MicaAarch64Op p.op
+        Ma64Op p.op
 
-;;; Sets the `MicaAarch64Op` opcode of `ix`.
-public mica_aarch64_inst_set_op = external "c"/"mica_aarch64_inst_set_op"
-    fun ix: opt ptr 'C MicaAarch64Inst, op: MicaAarch64Op -> Bool with [/mem/ReadWrite 'C].
+;;; Sets the `Ma64Op` opcode of `ix`.
+public ma64_inst_set_op = external "c"/"ma64_inst_set_op"
+    fun ix: opt ptr 'C Ma64Inst, op: Ma64Op -> Bool with [/mem/ReadWrite 'C].
         raw = ix orelse return false
         o = inst/opFromRaw (U16 (inst/Op op)) orelse return false
         p = castInstPtr raw
@@ -211,15 +211,15 @@ public mica_aarch64_inst_set_op = external "c"/"mica_aarch64_inst_set_op"
         true
 
 ;;; Returns the destination register `rd` of `ix`.
-public mica_aarch64_inst_rd = external "c"/"mica_aarch64_inst_rd"
-    fun ix: opt ptr 'C MicaAarch64Inst -> MicaAarch64Reg with [/mem/Read 'C].
-        raw = ix orelse return MicaAarch64Reg .x0
+public ma64_inst_rd = external "c"/"ma64_inst_rd"
+    fun ix: opt ptr 'C Ma64Inst -> Ma64Reg with [/mem/Read 'C].
+        raw = ix orelse return Ma64Reg .x0
         p = castInstPtr raw
-        MicaAarch64Reg p.rd
+        Ma64Reg p.rd
 
 ;;; Sets the destination register `rd` of `ix`.
-public mica_aarch64_inst_set_rd = external "c"/"mica_aarch64_inst_set_rd"
-    fun ix: opt ptr 'C MicaAarch64Inst, r: MicaAarch64Reg -> Bool with [/mem/ReadWrite 'C].
+public ma64_inst_set_rd = external "c"/"ma64_inst_set_rd"
+    fun ix: opt ptr 'C Ma64Inst, r: Ma64Reg -> Bool with [/mem/ReadWrite 'C].
         raw = ix orelse return false
         rv = reg/regFromRaw (U16 (reg/Reg r)) orelse return false
         p = castInstPtr raw
@@ -227,15 +227,15 @@ public mica_aarch64_inst_set_rd = external "c"/"mica_aarch64_inst_set_rd"
         true
 
 ;;; Returns the first source/base register `rn` of `ix`.
-public mica_aarch64_inst_rn = external "c"/"mica_aarch64_inst_rn"
-    fun ix: opt ptr 'C MicaAarch64Inst -> MicaAarch64Reg with [/mem/Read 'C].
-        raw = ix orelse return MicaAarch64Reg .x0
+public ma64_inst_rn = external "c"/"ma64_inst_rn"
+    fun ix: opt ptr 'C Ma64Inst -> Ma64Reg with [/mem/Read 'C].
+        raw = ix orelse return Ma64Reg .x0
         p = castInstPtr raw
-        MicaAarch64Reg p.rn
+        Ma64Reg p.rn
 
 ;;; Sets the first source/base register `rn` of `ix`.
-public mica_aarch64_inst_set_rn = external "c"/"mica_aarch64_inst_set_rn"
-    fun ix: opt ptr 'C MicaAarch64Inst, r: MicaAarch64Reg -> Bool with [/mem/ReadWrite 'C].
+public ma64_inst_set_rn = external "c"/"ma64_inst_set_rn"
+    fun ix: opt ptr 'C Ma64Inst, r: Ma64Reg -> Bool with [/mem/ReadWrite 'C].
         raw = ix orelse return false
         rv = reg/regFromRaw (U16 (reg/Reg r)) orelse return false
         p = castInstPtr raw
@@ -243,15 +243,15 @@ public mica_aarch64_inst_set_rn = external "c"/"mica_aarch64_inst_set_rn"
         true
 
 ;;; Returns the second source register `rm` of `ix`.
-public mica_aarch64_inst_rm = external "c"/"mica_aarch64_inst_rm"
-    fun ix: opt ptr 'C MicaAarch64Inst -> MicaAarch64Reg with [/mem/Read 'C].
-        raw = ix orelse return MicaAarch64Reg .x0
+public ma64_inst_rm = external "c"/"ma64_inst_rm"
+    fun ix: opt ptr 'C Ma64Inst -> Ma64Reg with [/mem/Read 'C].
+        raw = ix orelse return Ma64Reg .x0
         p = castInstPtr raw
-        MicaAarch64Reg p.rm
+        Ma64Reg p.rm
 
 ;;; Sets the second source register `rm` of `ix`.
-public mica_aarch64_inst_set_rm = external "c"/"mica_aarch64_inst_set_rm"
-    fun ix: opt ptr 'C MicaAarch64Inst, r: MicaAarch64Reg -> Bool with [/mem/ReadWrite 'C].
+public ma64_inst_set_rm = external "c"/"ma64_inst_set_rm"
+    fun ix: opt ptr 'C Ma64Inst, r: Ma64Reg -> Bool with [/mem/ReadWrite 'C].
         raw = ix orelse return false
         rv = reg/regFromRaw (U16 (reg/Reg r)) orelse return false
         p = castInstPtr raw
@@ -259,15 +259,15 @@ public mica_aarch64_inst_set_rm = external "c"/"mica_aarch64_inst_set_rm"
         true
 
 ;;; Returns the third source/accumulator register `ra` of `ix`.
-public mica_aarch64_inst_ra = external "c"/"mica_aarch64_inst_ra"
-    fun ix: opt ptr 'C MicaAarch64Inst -> MicaAarch64Reg with [/mem/Read 'C].
-        raw = ix orelse return MicaAarch64Reg .x0
+public ma64_inst_ra = external "c"/"ma64_inst_ra"
+    fun ix: opt ptr 'C Ma64Inst -> Ma64Reg with [/mem/Read 'C].
+        raw = ix orelse return Ma64Reg .x0
         p = castInstPtr raw
-        MicaAarch64Reg p.ra
+        Ma64Reg p.ra
 
 ;;; Sets the third source/accumulator register `ra` of `ix`.
-public mica_aarch64_inst_set_ra = external "c"/"mica_aarch64_inst_set_ra"
-    fun ix: opt ptr 'C MicaAarch64Inst, r: MicaAarch64Reg -> Bool with [/mem/ReadWrite 'C].
+public ma64_inst_set_ra = external "c"/"ma64_inst_set_ra"
+    fun ix: opt ptr 'C Ma64Inst, r: Ma64Reg -> Bool with [/mem/ReadWrite 'C].
         raw = ix orelse return false
         rv = reg/regFromRaw (U16 (reg/Reg r)) orelse return false
         p = castInstPtr raw
@@ -275,57 +275,57 @@ public mica_aarch64_inst_set_ra = external "c"/"mica_aarch64_inst_set_ra"
         true
 
 ;;; Returns the primary signed 64-bit immediate operand of `ix`.
-public mica_aarch64_inst_imm = external "c"/"mica_aarch64_inst_imm"
-    fun ix: opt ptr 'C MicaAarch64Inst -> I64 with [/mem/Read 'C].
+public ma64_inst_imm = external "c"/"ma64_inst_imm"
+    fun ix: opt ptr 'C Ma64Inst -> I64 with [/mem/Read 'C].
         raw = ix orelse return 0
         p = castInstPtr raw
         p.imm
 
 ;;; Sets the primary signed 64-bit immediate operand of `ix`.
-public mica_aarch64_inst_set_imm = external "c"/"mica_aarch64_inst_set_imm"
-    fun ix: opt ptr 'C MicaAarch64Inst, v: I64 -> () with [/mem/ReadWrite 'C].
+public ma64_inst_set_imm = external "c"/"ma64_inst_set_imm"
+    fun ix: opt ptr 'C Ma64Inst, v: I64 -> () with [/mem/ReadWrite 'C].
         when ix is val raw.
             p = castInstPtr raw
             p.imm <- v
 
 ;;; Returns the secondary 16-bit immediate / shift amount of `ix`.
-public mica_aarch64_inst_imm2 = external "c"/"mica_aarch64_inst_imm2"
-    fun ix: opt ptr 'C MicaAarch64Inst -> U16 with [/mem/Read 'C].
+public ma64_inst_imm2 = external "c"/"ma64_inst_imm2"
+    fun ix: opt ptr 'C Ma64Inst -> U16 with [/mem/Read 'C].
         raw = ix orelse return 0
         p = castInstPtr raw
         p.imm2
 
 ;;; Sets the secondary 16-bit immediate / shift amount of `ix`.
-public mica_aarch64_inst_set_imm2 = external "c"/"mica_aarch64_inst_set_imm2"
-    fun ix: opt ptr 'C MicaAarch64Inst, v: U16 -> () with [/mem/ReadWrite 'C].
+public ma64_inst_set_imm2 = external "c"/"ma64_inst_set_imm2"
+    fun ix: opt ptr 'C Ma64Inst, v: U16 -> () with [/mem/ReadWrite 'C].
         when ix is val raw.
             p = castInstPtr raw
             p.imm2 <- v
 
-;;; Returns the `MicaAarch64Cond` condition code of `ix`.
-public mica_aarch64_inst_cond = external "c"/"mica_aarch64_inst_cond"
-    fun ix: opt ptr 'C MicaAarch64Inst -> MicaAarch64Cond with [/mem/Read 'C].
-        raw = ix orelse return MicaAarch64Cond .al
+;;; Returns the `Ma64Cond` condition code of `ix`.
+public ma64_inst_cond = external "c"/"ma64_inst_cond"
+    fun ix: opt ptr 'C Ma64Inst -> Ma64Cond with [/mem/Read 'C].
+        raw = ix orelse return Ma64Cond .al
         p = castInstPtr raw
-        MicaAarch64Cond p.cond
+        Ma64Cond p.cond
 
-;;; Sets the `MicaAarch64Cond` condition code of `ix`.
-public mica_aarch64_inst_set_cond = external "c"/"mica_aarch64_inst_set_cond"
-    fun ix: opt ptr 'C MicaAarch64Inst, c: MicaAarch64Cond -> () with [/mem/ReadWrite 'C].
+;;; Sets the `Ma64Cond` condition code of `ix`.
+public ma64_inst_set_cond = external "c"/"ma64_inst_set_cond"
+    fun ix: opt ptr 'C Ma64Inst, c: Ma64Cond -> () with [/mem/ReadWrite 'C].
         when ix is val raw.
             p = castInstPtr raw
             p.cond <- inst/condFromU8 (U8 (inst/Cond c))
 
-;;; Returns the `MicaAarch64AddrMode` addressing mode of `ix`.
-public mica_aarch64_inst_addr_mode = external "c"/"mica_aarch64_inst_addr_mode"
-    fun ix: opt ptr 'C MicaAarch64Inst -> MicaAarch64AddrMode with [/mem/Read 'C].
-        raw = ix orelse return MicaAarch64AddrMode .uoff
+;;; Returns the `Ma64AddrMode` addressing mode of `ix`.
+public ma64_inst_addr_mode = external "c"/"ma64_inst_addr_mode"
+    fun ix: opt ptr 'C Ma64Inst -> Ma64AddrMode with [/mem/Read 'C].
+        raw = ix orelse return Ma64AddrMode .uoff
         p = castInstPtr raw
-        MicaAarch64AddrMode p.addr_mode
+        Ma64AddrMode p.addr_mode
 
-;;; Sets the `MicaAarch64AddrMode` addressing mode of `ix`.
-public mica_aarch64_inst_set_addr_mode = external "c"/"mica_aarch64_inst_set_addr_mode"
-    fun ix: opt ptr 'C MicaAarch64Inst, mode: MicaAarch64AddrMode -> Bool with [/mem/ReadWrite 'C].
+;;; Sets the `Ma64AddrMode` addressing mode of `ix`.
+public ma64_inst_set_addr_mode = external "c"/"ma64_inst_set_addr_mode"
+    fun ix: opt ptr 'C Ma64Inst, mode: Ma64AddrMode -> Bool with [/mem/ReadWrite 'C].
         raw = ix orelse return false
         m_raw = U8 (inst/AddrMode mode)
         when m_raw > 6. return false
@@ -333,16 +333,16 @@ public mica_aarch64_inst_set_addr_mode = external "c"/"mica_aarch64_inst_set_add
         p.addr_mode <- /unsafe/eraseAction (/refl/bitCast inst/AddrMode m_raw)
         true
 
-;;; Returns the `MicaAarch64Arrangement` NEON vector arrangement of `ix`.
-public mica_aarch64_inst_arr = external "c"/"mica_aarch64_inst_arr"
-    fun ix: opt ptr 'C MicaAarch64Inst -> MicaAarch64Arrangement with [/mem/Read 'C].
-        raw = ix orelse return MicaAarch64Arrangement .none
+;;; Returns the `Ma64Arrangement` NEON vector arrangement of `ix`.
+public ma64_inst_arr = external "c"/"ma64_inst_arr"
+    fun ix: opt ptr 'C Ma64Inst -> Ma64Arrangement with [/mem/Read 'C].
+        raw = ix orelse return Ma64Arrangement .none
         p = castInstPtr raw
-        MicaAarch64Arrangement p.arr
+        Ma64Arrangement p.arr
 
-;;; Sets the `MicaAarch64Arrangement` NEON vector arrangement of `ix`.
-public mica_aarch64_inst_set_arr = external "c"/"mica_aarch64_inst_set_arr"
-    fun ix: opt ptr 'C MicaAarch64Inst, arr: MicaAarch64Arrangement -> Bool with [/mem/ReadWrite 'C].
+;;; Sets the `Ma64Arrangement` NEON vector arrangement of `ix`.
+public ma64_inst_set_arr = external "c"/"ma64_inst_set_arr"
+    fun ix: opt ptr 'C Ma64Inst, arr: Ma64Arrangement -> Bool with [/mem/ReadWrite 'C].
         raw = ix orelse return false
         a_raw = U8 (reg/Arrangement arr)
         when a_raw > 8. return false
@@ -351,7 +351,7 @@ public mica_aarch64_inst_set_arr = external "c"/"mica_aarch64_inst_set_arr"
         true
 
 ;;; Encodes a logical bitmask immediate into packed `(n<<12)|(immr<<6)|imms` written to `out_packed`.
-public mica_aarch64_encode_bitmask_imm = external "c"/"mica_aarch64_encode_bitmask_imm"
+public ma64_encode_bitmask_imm = external "c"/"ma64_encode_bitmask_imm"
     fun v: U64, is_64: Bool, out_packed: opt ptr 'C U32 -> Bool with [/mem/Write 'C].
         p = out_packed orelse return false
         bm = bits/encodeBitmaskImm v is_64 orelse return false
@@ -360,7 +360,7 @@ public mica_aarch64_encode_bitmask_imm = external "c"/"mica_aarch64_encode_bitma
         true
 
 ;;; Decodes a logical bitmask `(n, immr, imms)` into `out_val`.
-public mica_aarch64_decode_bitmask_imm = external "c"/"mica_aarch64_decode_bitmask_imm"
+public ma64_decode_bitmask_imm = external "c"/"ma64_decode_bitmask_imm"
     fun n: U8, immr: U8, imms: U8, is_64: Bool, out_val: opt ptr 'C U64 -> Bool with [/mem/Write 'C].
         p = out_val orelse return false
         v = bits/decodeBitmaskImm n immr imms is_64 orelse return false

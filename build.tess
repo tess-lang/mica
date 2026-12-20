@@ -2,7 +2,7 @@
 ;;;
 ;;; Usage:
 ;;;   tess build --list-steps
-;;;   tess build [libs|libmica_x86_64|libmica_aarch64|test|test-native|test-wasm|test-diff|test-c|check|fmt-check]
+;;;   tess build [libs|libmica_x64|libmica_a64|test|test-native|test-wasm|test-diff|test-c|check|fmt-check]
 
 private OwnedStr = fun R: Region -> Type. /mem/ArrayList R U8
 
@@ -114,10 +114,10 @@ private buildOneLib = fun
         ctx.runChecked @cd "failed to build shared library"
 
 private buildLibX86_64 = fun ctx: ptr $R (/build/BuildCtx R) -> () with (/build/NativeBuildEffects R).
-    buildOneLib ctx "mica_x86_64" "src/x86_64/c_api.tess" "mica_x86_64.h"
+    buildOneLib ctx "mica_x64" "src/x86_64/c_api.tess" "mica_x64.h"
 
 private buildLibAArch64 = fun ctx: ptr $R (/build/BuildCtx R) -> () with (/build/NativeBuildEffects R).
-    buildOneLib ctx "mica_aarch64" "src/aarch64/c_api.tess" "mica_aarch64.h"
+    buildOneLib ctx "mica_a64" "src/aarch64/c_api.tess" "mica_a64.h"
 
 private runTestTarget = fun
     ctx: ptr $R (/build/BuildCtx R)
@@ -203,7 +203,7 @@ private checkHeaderClean = fun
         /ctrl/fail 'HeaderHygiene "generated C header missing expected public API symbols"
 
 private testC = fun ctx: ptr $R (/build/BuildCtx R) -> () with (/build/NativeBuildEffects R).
-    ctx.log "Verifying generated C11 headers and linking C11 consumer against libmica_x86_64 + libmica_aarch64"
+    ctx.log "Verifying generated C11 headers and linking C11 consumer against libmica_x64 + libmica_a64"
     host_os = ctx.hostOs ()
     is_win = host_os == .windows
     is_mac = host_os == .macos
@@ -217,18 +217,18 @@ private testC = fun ctx: ptr $R (/build/BuildCtx R) -> () with (/build/NativeBui
     defer bin_dir.deinit ()
     /fs/mkdir R (bin_dir.slice ())
 
-    x86_h = local ctx.outPath "include/mica_x86_64.h"
+    x86_h = local ctx.outPath "include/mica_x64.h"
     defer x86_h.deinit ()
-    arm_h = local ctx.outPath "include/mica_aarch64.h"
+    arm_h = local ctx.outPath "include/mica_a64.h"
     defer arm_h.deinit ()
-    checkHeaderClean ctx (x86_h.slice ()) "mica_x86_64_decode"
-    checkHeaderClean ctx (arm_h.slice ()) "mica_aarch64_decode"
+    checkHeaderClean ctx (x86_h.slice ()) "mx64_decode"
+    checkHeaderClean ctx (arm_h.slice ()) "ma64_decode"
 
     c_src = local ctx.path "test/c_consumer.c"
     defer c_src.deinit ()
-    x86_a = local ctx.outPath (if is_win. "lib/mica_x86_64.lib" else "lib/libmica_x86_64.a")
+    x86_a = local ctx.outPath (if is_win. "lib/mica_x64.lib" else "lib/libmica_x64.a")
     defer x86_a.deinit ()
-    arm_a = local ctx.outPath (if is_win. "lib/mica_aarch64.lib" else "lib/libmica_aarch64.a")
+    arm_a = local ctx.outPath (if is_win. "lib/mica_a64.lib" else "lib/libmica_a64.a")
     defer arm_a.deinit ()
 
     exe_static = local ctx.outPath (if is_win. "bin/c_consumer_static.exe" else "bin/c_consumer_static")
@@ -259,9 +259,9 @@ private testC = fun ctx: ptr $R (/build/BuildCtx R) -> () with (/build/NativeBui
     ctx.runChecked @r1 "static C11 consumer failed"
 
     unless is_win.
-        x86_so = local ctx.outPath (if is_mac. "lib/libmica_x86_64.dylib" else "lib/libmica_x86_64.so")
+        x86_so = local ctx.outPath (if is_mac. "lib/libmica_x64.dylib" else "lib/libmica_x64.so")
         defer x86_so.deinit ()
-        arm_so = local ctx.outPath (if is_mac. "lib/libmica_aarch64.dylib" else "lib/libmica_aarch64.so")
+        arm_so = local ctx.outPath (if is_mac. "lib/libmica_a64.dylib" else "lib/libmica_a64.so")
         defer arm_so.deinit ()
         exe_shared = local ctx.outPath "bin/c_consumer_shared"
         defer exe_shared.deinit ()
@@ -302,7 +302,7 @@ private testC = fun ctx: ptr $R (/build/BuildCtx R) -> () with (/build/NativeBui
         defer cpp_chk.deinit ()
         cpp_obj = local ctx.outPath "bin/cpp_header_chk.o"
         defer cpp_obj.deinit ()
-        /fs/writeBytes R (cpp_chk.slice ()) "#include \"mica_x86_64.h\"\n#include \"mica_aarch64.h\"\nstatic_assert(sizeof(MicaX86_64Reg) == 1, \"MicaX86_64Reg width\");\nstatic_assert(sizeof(MicaAarch64Op) == 2, \"MicaAarch64Op width\");\nconst char* chk_mica(const MicaX86_64Inst* x, const MicaAarch64Inst* a) {\n    return x ? mica_x86_64_tag_name(mica_x86_64_inst_tag(x)) : mica_aarch64_op_name(mica_aarch64_inst_op(a));\n}\n"
+        /fs/writeBytes R (cpp_chk.slice ()) "#include \"mica_x64.h\"\n#include \"mica_a64.h\"\nstatic_assert(sizeof(Mx64Reg) == 1, \"Mx64Reg width\");\nstatic_assert(sizeof(Ma64Op) == 2, \"Ma64Op width\");\nconst char* chk_mica(const Mx64Inst* x, const Ma64Inst* a) {\n    return x ? mx64_tag_name(mx64_inst_tag(x)) : ma64_op_name(ma64_inst_op(a));\n}\n"
         ccx = local (/process/Command R).init cxx
         defer ccx.deinit ()
         ccx.arg "-std=c++17"
@@ -358,16 +358,16 @@ private runFmtCheck = fun ctx: ptr $R (/build/BuildCtx R) -> () with (/build/Nat
     ctx.runChecked @cmd "ISA formatting check failed"
 
 public build = fun b: ptr $R (/build/Builder R) -> () with (/build/NativeBuildEffects R).
-    s_x86 = b.addNamedTask "libmica_x86_64" "Build libmica_x86_64 static/shared library and mica_x86_64.h" buildLibX86_64
-    s_arm = b.addNamedTask "libmica_aarch64" "Build libmica_aarch64 static/shared library and mica_aarch64.h" buildLibAArch64
-    s_libs = b.step "libs" "Build both libmica_x86_64 and libmica_aarch64 static/shared libraries and headers"
+    s_x86 = b.addNamedTask "libmica_x64" "Build libmica_x64 static/shared library and mica_x64.h" buildLibX86_64
+    s_arm = b.addNamedTask "libmica_a64" "Build libmica_a64 static/shared library and mica_a64.h" buildLibAArch64
+    s_libs = b.step "libs" "Build both libmica_x64 and libmica_a64 static/shared libraries and headers"
     b.dependOn s_libs s_x86
     b.dependOn s_libs s_arm
 
     s_native = b.addNamedTask "test-native" "Run x86_64 & aarch64 unit and property tests on native" testNative
     s_wasm = b.addNamedTask "test-wasm" "Run x86_64 & aarch64 unit and property tests on wasm32" testWasm
     s_diff = b.addNamedTask "test-diff" "Run differential checks against objdump / as / llvm-mc" testDiff
-    s_c = b.addNamedTask "test-c" "Build and run C11 consumer tests against libmica_x86_64 and libmica_aarch64" testC
+    s_c = b.addNamedTask "test-c" "Build and run C11 consumer tests against libmica_x64 and libmica_a64" testC
     b.dependOn s_c s_libs
 
     s_check = b.addNamedTask "check" "Typecheck and lower mica/src/lib.tess (native & wasm32)" runCheck

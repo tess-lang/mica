@@ -1,4 +1,4 @@
-;;; Standalone C11 static/shared library facade (`libmica_x86_64`) with zero dynamic allocations.
+;;; Standalone C11 static/shared library facade (`libmica_x64`) with zero dynamic allocations.
 
 reg = ~/x86_64/reg
 inst = ~/x86_64/inst
@@ -7,13 +7,13 @@ enc = ~/x86_64/encode
 dec = ~/x86_64/decode
 fmt = ~/x86_64/format
 
-private lib_version = "0.1.0"
+private lib_version = "0.3.0"
 
-;;; Caller-allocated opaque `x86_64` instruction buffer (`mica_x86_64_inst_size()` bytes, `mica_x86_64_inst_align()` aligned).
-public MicaX86_64Inst = newtype Opaque
+;;; Caller-allocated opaque `x86_64` instruction buffer (`mx64_inst_size()` bytes, `mx64_inst_align()` aligned).
+public Mx64Inst = newtype Opaque
 
 ;;; Bitmask flags controlling `x86_64` disassembly formatting.
-public MicaX86_64FormatFlags = enum [/attr/backing U32] {
+public Mx64FormatFlags = enum [/attr/backing U32] {
     .none = 0
     .att = 1
     .resolve_rip = 2
@@ -21,8 +21,8 @@ public MicaX86_64FormatFlags = enum [/attr/backing U32] {
     .uppercase_hex = 8
 }
 
-;;; Operand category discriminant returned by `mica_x86_64_inst_operand_kind`.
-public MicaX86_64OperandKind = enum [/attr/backing U8] {
+;;; Operand category discriminant returned by `mx64_inst_operand_kind`.
+public Mx64OperandKind = enum [/attr/backing U8] {
     .none = 0
     .reg = 1
     .mem = 2
@@ -31,13 +31,13 @@ public MicaX86_64OperandKind = enum [/attr/backing U8] {
 }
 
 ;;; Memory operand width qualifier.
-public MicaX86_64MemSize = newtype inst/MemSize
+public Mx64MemSize = newtype inst/MemSize
 
 ;;; Mnemonic tag identifying every supported `x86_64` instruction.
-public MicaX86_64Tag = newtype inst/Tag
+public Mx64Tag = newtype inst/Tag
 
 ;;; Architectural `x86_64` register identifier (`0xFF` denotes an absent optional register).
-public MicaX86_64Reg = newtype reg/Register
+public Mx64Reg = newtype reg/Register
 
 private sliceFromCIn = fun p: opt ptr 'CIn buffer U8, len: USize -> ptr 'CIn slice U8.
     if p is val ptr_v, len > 0.
@@ -61,13 +61,13 @@ private sliceFromCStrOut = fun p: opt ptr 'C buffer [/attr/sentinel 0] U8, len: 
 private asConstCStr = fun s: ptr 'Constant slice U8 -> /c/NonNullConstCStr.
     /unsafe/eraseAction (/refl/bitCast /c/NonNullConstCStr s.ptr)
 
-private castInstPtr = fun raw: ptr $R MicaX86_64Inst -> ptr R inst/Instruction.
+private castInstPtr = fun raw: ptr $R Mx64Inst -> ptr R inst/Instruction.
     /unsafe/eraseAction (/refl/bitCast (ptr R inst/Instruction) raw)
 
-private absentReg = fun () -> MicaX86_64Reg.
-    /unsafe/eraseAction (/refl/bitCast MicaX86_64Reg (U8 0xFF))
+private absentReg = fun () -> Mx64Reg.
+    /unsafe/eraseAction (/refl/bitCast Mx64Reg (U8 0xFF))
 
-private optsFromFlags = fun rip: U64, inst_len: U8, flags: MicaX86_64FormatFlags -> inst/FormatOptions.
+private optsFromFlags = fun rip: U64, inst_len: U8, flags: Mx64FormatFlags -> inst/FormatOptions.
     f = U32 flags
     inst/FormatOptions{
         .syntax = if f band 1 != 0. .att else .intel
@@ -78,31 +78,31 @@ private optsFromFlags = fun rip: U64, inst_len: U8, flags: MicaX86_64FormatFlags
     }
 
 ;;; Returns the NUL-terminated library version string.
-public mica_x86_64_version = external "c"/"mica_x86_64_version"
+public mx64_version = external "c"/"mx64_version"
     fun () -> /c/NonNullConstCStr.
         lib_version.ptr
 
-;;; Returns the required byte size for a caller-allocated `MicaX86_64Inst` buffer.
-public mica_x86_64_inst_size = external "c"/"mica_x86_64_inst_size"
+;;; Returns the required byte size for a caller-allocated `Mx64Inst` buffer.
+public mx64_inst_size = external "c"/"mx64_inst_size"
     fun () -> USize.
         /refl/sizeOf inst/Instruction
 
-;;; Returns the required byte alignment for a caller-allocated `MicaX86_64Inst` buffer.
-public mica_x86_64_inst_align = external "c"/"mica_x86_64_inst_align"
+;;; Returns the required byte alignment for a caller-allocated `Mx64Inst` buffer.
+public mx64_inst_align = external "c"/"mx64_inst_align"
     fun () -> USize.
         USize (/refl/alignOf inst/Instruction)
 
 ;;; Resets an instruction buffer to a clean zero-operand `nop`.
-public mica_x86_64_inst_reset = external "c"/"mica_x86_64_inst_reset"
-    fun out_inst: opt ptr 'C MicaX86_64Inst -> () with [/mem/Write 'C].
+public mx64_inst_reset = external "c"/"mx64_inst_reset"
+    fun out_inst: opt ptr 'C Mx64Inst -> () with [/mem/Write 'C].
         when out_inst is val raw.
             p = castInstPtr raw
             p.* <- inst/Instruction{}
 
 ;;; Decodes one `x86_64` instruction from `bytes[0..len]` into `out_inst`.
 ;;; Returns consumed byte count (`1..15`) on success, or a negative error code on failure.
-public mica_x86_64_decode = external "c"/"mica_x86_64_decode"
-    fun bytes: opt ptr 'CIn buffer U8, len: USize, out_inst: opt ptr 'C MicaX86_64Inst -> I32
+public mx64_decode = external "c"/"mx64_decode"
+    fun bytes: opt ptr 'CIn buffer U8, len: USize, out_inst: opt ptr 'C Mx64Inst -> I32
     with [/mem/Read 'CIn, /mem/Write 'C].
         raw = out_inst orelse return -100
         sl = sliceFromCIn bytes len
@@ -115,8 +115,8 @@ public mica_x86_64_decode = external "c"/"mica_x86_64_decode"
 
 ;;; Encodes `ix` into `out_buf[0..out_cap]`.
 ;;; Returns encoded byte count (`1..15`) on success, or a negative error code on failure.
-public mica_x86_64_encode = external "c"/"mica_x86_64_encode"
-    fun ix: opt ptr 'CIn MicaX86_64Inst, out_buf: opt ptr 'C buffer U8, out_cap: USize -> I32
+public mx64_encode = external "c"/"mx64_encode"
+    fun ix: opt ptr 'CIn Mx64Inst, out_buf: opt ptr 'C buffer U8, out_cap: USize -> I32
     with [/mem/Read 'CIn, /mem/ReadWrite 'C].
         raw = ix orelse return -100
         p = castInstPtr raw
@@ -127,12 +127,12 @@ public mica_x86_64_encode = external "c"/"mica_x86_64_encode"
 
 ;;; Formats `ix` into NUL-terminated UTF-8 text inside `out_buf[0..out_cap]`.
 ;;; Returns number of bytes written (excluding NUL), or negative on invalid pointer.
-public mica_x86_64_format = external "c"/"mica_x86_64_format"
+public mx64_format = external "c"/"mx64_format"
     fun
-        ix: opt ptr 'CIn MicaX86_64Inst
+        ix: opt ptr 'CIn Mx64Inst
         rip: U64
         inst_len: U8
-        flags: MicaX86_64FormatFlags
+        flags: Mx64FormatFlags
         out_buf: opt ptr 'C buffer [/attr/sentinel 0] U8
         out_cap: USize
     -> I32 with [/mem/Read 'CIn, /mem/ReadWrite 'C].
@@ -148,12 +148,12 @@ public mica_x86_64_format = external "c"/"mica_x86_64_format"
 
 ;;; Decodes and formats a single `x86_64` instruction in one call.
 ;;; Returns consumed byte count (`1..15`) on success, or negative error code on failure.
-public mica_x86_64_disasm_one = external "c"/"mica_x86_64_disasm_one"
+public mx64_disasm_one = external "c"/"mx64_disasm_one"
     fun
         bytes: opt ptr 'CIn buffer U8
         len: USize
         rip: U64
-        flags: MicaX86_64FormatFlags
+        flags: Mx64FormatFlags
         out_buf: opt ptr 'C buffer [/attr/sentinel 0] U8
         out_cap: USize
         out_text_len: opt ptr 'C USize
@@ -174,16 +174,16 @@ public mica_x86_64_disasm_one = external "c"/"mica_x86_64_disasm_one"
                     lp.* <- written
                 I32 dr.len
 
-;;; Returns the `MicaX86_64Tag` discriminant of `ix`.
-public mica_x86_64_inst_tag = external "c"/"mica_x86_64_inst_tag"
-    fun ix: opt ptr 'C MicaX86_64Inst -> MicaX86_64Tag with [/mem/Read 'C].
-        raw = ix orelse return MicaX86_64Tag .mov
+;;; Returns the `Mx64Tag` discriminant of `ix`.
+public mx64_inst_tag = external "c"/"mx64_inst_tag"
+    fun ix: opt ptr 'C Mx64Inst -> Mx64Tag with [/mem/Read 'C].
+        raw = ix orelse return Mx64Tag .mov
         p = castInstPtr raw
-        MicaX86_64Tag p.tag
+        Mx64Tag p.tag
 
-;;; Sets the `MicaX86_64Tag` discriminant of `ix`.
-public mica_x86_64_inst_set_tag = external "c"/"mica_x86_64_inst_set_tag"
-    fun ix: opt ptr 'C MicaX86_64Inst, tag: MicaX86_64Tag -> Bool with [/mem/ReadWrite 'C].
+;;; Sets the `Mx64Tag` discriminant of `ix`.
+public mx64_inst_set_tag = external "c"/"mx64_inst_set_tag"
+    fun ix: opt ptr 'C Mx64Inst, tag: Mx64Tag -> Bool with [/mem/ReadWrite 'C].
         raw = ix orelse return false
         t = inst/tagFromRaw (U16 (inst/Tag tag)) orelse return false
         p = castInstPtr raw
@@ -191,63 +191,63 @@ public mica_x86_64_inst_set_tag = external "c"/"mica_x86_64_inst_set_tag"
         true
 
 ;;; Returns the NUL-terminated mnemonic name for `tag`.
-public mica_x86_64_tag_name = external "c"/"mica_x86_64_tag_name"
-    fun tag: MicaX86_64Tag -> /c/NonNullConstCStr.
+public mx64_tag_name = external "c"/"mx64_tag_name"
+    fun tag: Mx64Tag -> /c/NonNullConstCStr.
         if inst/tagFromRaw (U16 (inst/Tag tag)) is val t.
             asConstCStr (tbl/tagName t)
         else
             "invalid".ptr
 
 ;;; Returns the NUL-terminated architectural register name for `reg_id`.
-public mica_x86_64_reg_name = external "c"/"mica_x86_64_reg_name"
-    fun reg_id: MicaX86_64Reg -> /c/NonNullConstCStr.
+public mx64_reg_name = external "c"/"mx64_reg_name"
+    fun reg_id: Mx64Reg -> /c/NonNullConstCStr.
         if reg/regFromRaw (U8 (reg/Register reg_id)) is val r.
             asConstCStr (reg/regName r)
         else
             "invalid".ptr
 
 ;;; Returns the legacy prefix bitmask of `ix`.
-public mica_x86_64_inst_prefixes = external "c"/"mica_x86_64_inst_prefixes"
-    fun ix: opt ptr 'C MicaX86_64Inst -> U16 with [/mem/Read 'C].
+public mx64_inst_prefixes = external "c"/"mx64_inst_prefixes"
+    fun ix: opt ptr 'C Mx64Inst -> U16 with [/mem/Read 'C].
         raw = ix orelse return 0
         p = castInstPtr raw
         p.prefixes
 
 ;;; Sets the legacy prefix bitmask of `ix`.
-public mica_x86_64_inst_set_prefixes = external "c"/"mica_x86_64_inst_set_prefixes"
-    fun ix: opt ptr 'C MicaX86_64Inst, pfx: U16 -> () with [/mem/ReadWrite 'C].
+public mx64_inst_set_prefixes = external "c"/"mx64_inst_set_prefixes"
+    fun ix: opt ptr 'C Mx64Inst, pfx: U16 -> () with [/mem/ReadWrite 'C].
         when ix is val raw.
             p = castInstPtr raw
             p.prefixes <- pfx
 
 ;;; Returns the active operand count (`0..4`) of `ix`.
-public mica_x86_64_inst_operand_count = external "c"/"mica_x86_64_inst_operand_count"
-    fun ix: opt ptr 'C MicaX86_64Inst -> U8 with [/mem/Read 'C].
+public mx64_inst_operand_count = external "c"/"mx64_inst_operand_count"
+    fun ix: opt ptr 'C Mx64Inst -> U8 with [/mem/Read 'C].
         raw = ix orelse return 0
         p = castInstPtr raw
         p.op_count
 
-;;; Returns the `MicaX86_64OperandKind` of operand `idx`.
-public mica_x86_64_inst_operand_kind = external "c"/"mica_x86_64_inst_operand_kind"
-    fun ix: opt ptr 'C MicaX86_64Inst, idx: U8 -> MicaX86_64OperandKind with [/mem/Read 'C].
+;;; Returns the `Mx64OperandKind` of operand `idx`.
+public mx64_inst_operand_kind = external "c"/"mx64_inst_operand_kind"
+    fun ix: opt ptr 'C Mx64Inst, idx: U8 -> Mx64OperandKind with [/mem/Read 'C].
         raw = ix orelse return .none
         p = castInstPtr raw
         when idx >= p.op_count or idx >= 4. return .none
-        /unsafe/eraseAction (/refl/bitCast MicaX86_64OperandKind (U8 (p.ops[USize idx].kind ())))
+        /unsafe/eraseAction (/refl/bitCast Mx64OperandKind (U8 (p.ops[USize idx].kind ())))
 
-;;; Returns the `MicaX86_64Reg` of a register operand (`0xFF` if not a register).
-public mica_x86_64_inst_operand_reg = external "c"/"mica_x86_64_inst_operand_reg"
-    fun ix: opt ptr 'C MicaX86_64Inst, idx: U8 -> MicaX86_64Reg with [/mem/Read 'C].
+;;; Returns the `Mx64Reg` of a register operand (`0xFF` if not a register).
+public mx64_inst_operand_reg = external "c"/"mx64_inst_operand_reg"
+    fun ix: opt ptr 'C Mx64Inst, idx: U8 -> Mx64Reg with [/mem/Read 'C].
         raw = ix orelse return absentReg ()
         p = castInstPtr raw
         when idx >= p.op_count or idx >= 4. return absentReg ()
         match p.ops[USize idx].
-            .reg r => MicaX86_64Reg r
+            .reg r => Mx64Reg r
             _ => absentReg ()
 
 ;;; Returns the signed 64-bit immediate value of an immediate operand (`0` otherwise).
-public mica_x86_64_inst_operand_imm = external "c"/"mica_x86_64_inst_operand_imm"
-    fun ix: opt ptr 'C MicaX86_64Inst, idx: U8 -> I64 with [/mem/Read 'C].
+public mx64_inst_operand_imm = external "c"/"mx64_inst_operand_imm"
+    fun ix: opt ptr 'C Mx64Inst, idx: U8 -> I64 with [/mem/Read 'C].
         raw = ix orelse return 0
         p = castInstPtr raw
         when idx >= p.op_count or idx >= 4. return 0
@@ -256,8 +256,8 @@ public mica_x86_64_inst_operand_imm = external "c"/"mica_x86_64_inst_operand_imm
             _ => 0
 
 ;;; Returns the signed 32-bit relative offset of a relative branch operand (`0` otherwise).
-public mica_x86_64_inst_operand_rel = external "c"/"mica_x86_64_inst_operand_rel"
-    fun ix: opt ptr 'C MicaX86_64Inst, idx: U8 -> I32 with [/mem/Read 'C].
+public mx64_inst_operand_rel = external "c"/"mx64_inst_operand_rel"
+    fun ix: opt ptr 'C Mx64Inst, idx: U8 -> I32 with [/mem/Read 'C].
         raw = ix orelse return 0
         p = castInstPtr raw
         when idx >= p.op_count or idx >= 4. return 0
@@ -266,28 +266,28 @@ public mica_x86_64_inst_operand_rel = external "c"/"mica_x86_64_inst_operand_rel
             _ => 0
 
 ;;; Returns the base register of a memory operand (`0xFF` if absent or non-memory).
-public mica_x86_64_inst_operand_mem_base = external "c"/"mica_x86_64_inst_operand_mem_base"
-    fun ix: opt ptr 'C MicaX86_64Inst, idx: U8 -> MicaX86_64Reg with [/mem/Read 'C].
+public mx64_inst_operand_mem_base = external "c"/"mx64_inst_operand_mem_base"
+    fun ix: opt ptr 'C Mx64Inst, idx: U8 -> Mx64Reg with [/mem/Read 'C].
         raw = ix orelse return absentReg ()
         p = castInstPtr raw
         when idx >= p.op_count or idx >= 4. return absentReg ()
         match p.ops[USize idx].
-            .mem m => if m.base is val b. MicaX86_64Reg b else absentReg ()
+            .mem m => if m.base is val b. Mx64Reg b else absentReg ()
             _ => absentReg ()
 
 ;;; Returns the index register of a memory operand (`0xFF` if absent or non-memory).
-public mica_x86_64_inst_operand_mem_index = external "c"/"mica_x86_64_inst_operand_mem_index"
-    fun ix: opt ptr 'C MicaX86_64Inst, idx: U8 -> MicaX86_64Reg with [/mem/Read 'C].
+public mx64_inst_operand_mem_index = external "c"/"mx64_inst_operand_mem_index"
+    fun ix: opt ptr 'C Mx64Inst, idx: U8 -> Mx64Reg with [/mem/Read 'C].
         raw = ix orelse return absentReg ()
         p = castInstPtr raw
         when idx >= p.op_count or idx >= 4. return absentReg ()
         match p.ops[USize idx].
-            .mem m => if m.index is val i. MicaX86_64Reg i else absentReg ()
+            .mem m => if m.index is val i. Mx64Reg i else absentReg ()
             _ => absentReg ()
 
 ;;; Returns the scale multiplier (`1`, `2`, `4`, or `8`) of a memory operand (`0` if non-memory).
-public mica_x86_64_inst_operand_mem_scale = external "c"/"mica_x86_64_inst_operand_mem_scale"
-    fun ix: opt ptr 'C MicaX86_64Inst, idx: U8 -> U8 with [/mem/Read 'C].
+public mx64_inst_operand_mem_scale = external "c"/"mx64_inst_operand_mem_scale"
+    fun ix: opt ptr 'C Mx64Inst, idx: U8 -> U8 with [/mem/Read 'C].
         raw = ix orelse return 0
         p = castInstPtr raw
         when idx >= p.op_count or idx >= 4. return 0
@@ -296,8 +296,8 @@ public mica_x86_64_inst_operand_mem_scale = external "c"/"mica_x86_64_inst_opera
             _ => 0
 
 ;;; Returns the signed 32-bit displacement of a memory operand (`0` if non-memory).
-public mica_x86_64_inst_operand_mem_disp = external "c"/"mica_x86_64_inst_operand_mem_disp"
-    fun ix: opt ptr 'C MicaX86_64Inst, idx: U8 -> I32 with [/mem/Read 'C].
+public mx64_inst_operand_mem_disp = external "c"/"mx64_inst_operand_mem_disp"
+    fun ix: opt ptr 'C Mx64Inst, idx: U8 -> I32 with [/mem/Read 'C].
         raw = ix orelse return 0
         p = castInstPtr raw
         when idx >= p.op_count or idx >= 4. return 0
@@ -305,19 +305,19 @@ public mica_x86_64_inst_operand_mem_disp = external "c"/"mica_x86_64_inst_operan
             .mem m => m.disp
             _ => 0
 
-;;; Returns the `MicaX86_64MemSize` of a memory operand (`X86_64_MEM_SIZE_NONE` if unsized or non-memory).
-public mica_x86_64_inst_operand_mem_size = external "c"/"mica_x86_64_inst_operand_mem_size"
-    fun ix: opt ptr 'C MicaX86_64Inst, idx: U8 -> MicaX86_64MemSize with [/mem/Read 'C].
-        raw = ix orelse return MicaX86_64MemSize .none
+;;; Returns the `Mx64MemSize` of a memory operand (`MX64_MEM_SIZE_NONE` if unsized or non-memory).
+public mx64_inst_operand_mem_size = external "c"/"mx64_inst_operand_mem_size"
+    fun ix: opt ptr 'C Mx64Inst, idx: U8 -> Mx64MemSize with [/mem/Read 'C].
+        raw = ix orelse return Mx64MemSize .none
         p = castInstPtr raw
-        when idx >= p.op_count or idx >= 4. return MicaX86_64MemSize .none
+        when idx >= p.op_count or idx >= 4. return Mx64MemSize .none
         match p.ops[USize idx].
-            .mem m => MicaX86_64MemSize m.size
-            _ => MicaX86_64MemSize .none
+            .mem m => Mx64MemSize m.size
+            _ => Mx64MemSize .none
 
 ;;; Appends a register operand to `ix`.
-public mica_x86_64_inst_add_reg = external "c"/"mica_x86_64_inst_add_reg"
-    fun ix: opt ptr 'C MicaX86_64Inst, reg_id: MicaX86_64Reg -> Bool with [/mem/ReadWrite 'C].
+public mx64_inst_add_reg = external "c"/"mx64_inst_add_reg"
+    fun ix: opt ptr 'C Mx64Inst, reg_id: Mx64Reg -> Bool with [/mem/ReadWrite 'C].
         raw = ix orelse return false
         r = reg/regFromRaw (U8 (reg/Register reg_id)) orelse return false
         p = castInstPtr raw
@@ -327,8 +327,8 @@ public mica_x86_64_inst_add_reg = external "c"/"mica_x86_64_inst_add_reg"
         true
 
 ;;; Appends an immediate operand to `ix`.
-public mica_x86_64_inst_add_imm = external "c"/"mica_x86_64_inst_add_imm"
-    fun ix: opt ptr 'C MicaX86_64Inst, imm: I64 -> Bool with [/mem/ReadWrite 'C].
+public mx64_inst_add_imm = external "c"/"mx64_inst_add_imm"
+    fun ix: opt ptr 'C Mx64Inst, imm: I64 -> Bool with [/mem/ReadWrite 'C].
         raw = ix orelse return false
         p = castInstPtr raw
         when p.op_count >= 4. return false
@@ -337,8 +337,8 @@ public mica_x86_64_inst_add_imm = external "c"/"mica_x86_64_inst_add_imm"
         true
 
 ;;; Appends a relative branch offset operand to `ix`.
-public mica_x86_64_inst_add_rel = external "c"/"mica_x86_64_inst_add_rel"
-    fun ix: opt ptr 'C MicaX86_64Inst, rel: I32 -> Bool with [/mem/ReadWrite 'C].
+public mx64_inst_add_rel = external "c"/"mx64_inst_add_rel"
+    fun ix: opt ptr 'C Mx64Inst, rel: I32 -> Bool with [/mem/ReadWrite 'C].
         raw = ix orelse return false
         p = castInstPtr raw
         when p.op_count >= 4. return false
@@ -347,15 +347,15 @@ public mica_x86_64_inst_add_rel = external "c"/"mica_x86_64_inst_add_rel"
         true
 
 ;;; Appends a memory operand to `ix` (`0xFF` for absent `base`, `index`, or `seg`).
-public mica_x86_64_inst_add_mem = external "c"/"mica_x86_64_inst_add_mem"
+public mx64_inst_add_mem = external "c"/"mx64_inst_add_mem"
     fun
-        ix: opt ptr 'C MicaX86_64Inst
-        size: MicaX86_64MemSize
-        base: MicaX86_64Reg
-        index: MicaX86_64Reg
+        ix: opt ptr 'C Mx64Inst
+        size: Mx64MemSize
+        base: Mx64Reg
+        index: Mx64Reg
         scale: U8
         disp: I32
-        seg: MicaX86_64Reg
+        seg: Mx64Reg
         addr32: Bool
     -> Bool with [/mem/ReadWrite 'C].
         raw = ix orelse return false

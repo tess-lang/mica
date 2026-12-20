@@ -1,6 +1,6 @@
 # Using `mica` from Tess
 
-`mica` is a freestanding, zero-allocation Tess `0.2` package providing single-source-of-truth machine-code **encoding**, **decoding**, and **text disassembly** for `x86_64` and `aarch64`. Because the core codecs require no heap allocator and no OS/libc calls, they compile and run identically on both `native` and `wasm32` targets.
+`mica` is a freestanding, zero-allocation Tess package providing single-source-of-truth machine-code **encoding**, **decoding**, and **text disassembly** for `x86_64` and `aarch64`. Because the core codecs require no heap allocator and no OS/libc calls, they compile and run identically on both `native` and `wasm32` targets.
 
 ---
 

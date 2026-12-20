@@ -6,12 +6,12 @@
     .build = "build.tess"
     .target = "native"
     .targets = {
-        .libmica_x86_64 = {
+        .libmica_x64 = {
             .entry = "src/x86_64/c_api.tess"
             .target = "native"
             .kind = "staticlib"
         }
-        .libmica_aarch64 = {
+        .libmica_a64 = {
             .entry = "src/aarch64/c_api.tess"
             .target = "native"
             .kind = "staticlib"
