@@ -7,7 +7,7 @@ enc = ~/x86_64/encode
 dec = ~/x86_64/decode
 fmt = ~/x86_64/format
 
-private lib_version = "0.4.0"
+private lib_version = "0.5.0"
 
 ;;; Caller-allocated opaque `x86_64` instruction buffer (`mx64_inst_size()` bytes, `mx64_inst_align()` aligned).
 public Mx64Inst = newtype Opaque
