@@ -496,7 +496,7 @@ public Instruction = newtype struct {
     /ops/Eq.derive Self
 
     ;;; Builds `nop`.
-    public nop = fun () -> Self.
+    public nop = fun -> Self.
         Self{ .op = .nop }
 
     ;;; Builds `ret` (default `x30`).

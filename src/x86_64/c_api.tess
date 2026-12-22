@@ -64,7 +64,7 @@ private asConstCStr = fun s: ptr 'Constant slice U8 -> /c/NonNullConstCStr.
 private castInstPtr = fun raw: ptr $R Mx64Inst -> ptr R inst/Instruction.
     /unsafe/eraseAction (/refl/bitCast (ptr R inst/Instruction) raw)
 
-private absentReg = fun () -> Mx64Reg.
+private absentReg = fun -> Mx64Reg.
     /unsafe/eraseAction (/refl/bitCast Mx64Reg (U8 0xFF))
 
 private optsFromFlags = fun rip: U64, inst_len: U8, flags: Mx64FormatFlags -> inst/FormatOptions.
@@ -79,17 +79,17 @@ private optsFromFlags = fun rip: U64, inst_len: U8, flags: Mx64FormatFlags -> in
 
 ;;; Returns the NUL-terminated library version string.
 public mx64_version = external "c"/"mx64_version"
-    fun () -> /c/NonNullConstCStr.
+    fun -> /c/NonNullConstCStr.
         lib_version.ptr
 
 ;;; Returns the required byte size for a caller-allocated `Mx64Inst` buffer.
 public mx64_inst_size = external "c"/"mx64_inst_size"
-    fun () -> USize.
+    fun -> USize.
         /refl/sizeOf inst/Instruction
 
 ;;; Returns the required byte alignment for a caller-allocated `Mx64Inst` buffer.
 public mx64_inst_align = external "c"/"mx64_inst_align"
-    fun () -> USize.
+    fun -> USize.
         USize (/refl/alignOf inst/Instruction)
 
 ;;; Resets an instruction buffer to a clean zero-operand `nop`.

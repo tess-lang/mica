@@ -71,17 +71,17 @@ private optsFromFlags = fun pc: U64, flags: Ma64FormatFlags -> inst/FormatOption
 
 ;;; Returns the NUL-terminated library version string.
 public ma64_version = external "c"/"ma64_version"
-    fun () -> /c/NonNullConstCStr.
+    fun -> /c/NonNullConstCStr.
         lib_version.ptr
 
 ;;; Returns the required byte size for a caller-allocated `Ma64Inst` buffer.
 public ma64_inst_size = external "c"/"ma64_inst_size"
-    fun () -> USize.
+    fun -> USize.
         /refl/sizeOf inst/Instruction
 
 ;;; Returns the required byte alignment for a caller-allocated `Ma64Inst` buffer.
 public ma64_inst_align = external "c"/"ma64_inst_align"
-    fun () -> USize.
+    fun -> USize.
         USize (/refl/alignOf inst/Instruction)
 
 ;;; Resets an instruction buffer to `nop`.

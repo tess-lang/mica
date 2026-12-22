@@ -7,7 +7,7 @@ a64 = ~/aarch64/mod
 
 private test_heap = shared (array 2097152 U8) undefined
 
-private withHeap = fun body: fun () -> () with [
+private withHeap = fun body: fun -> () with [
     /mem/Alloc 'Shared
     /mem/ReadWrite 'Shared
     /ctrl/Err
@@ -17,7 +17,7 @@ private withHeap = fun body: fun () -> () with [
         t/expect. fl.initSlice test_heap[0 ..< 2097152]
         fl.run body
 
-test x64_parse_format_roundtrip = fun () -> () with [/ctrl/Err].
+test x64_parse_format_roundtrip = fun -> () with [/ctrl/Err].
     samples = local [
         x64/Instruction.binary .mov (.reg .rax) (.reg .rdi)
         x64/Instruction.binary .lea (.reg .rcx) (.mem (x64/Mem.baseDisp .none .rsp 8))
@@ -48,11 +48,11 @@ test x64_parse_format_roundtrip = fun () -> () with [/ctrl/Err].
         t/expect. /mem/eql (orig_l.slice ()) (reenc_l.slice ())
         i <- i + 1
 
-test x64_assemble_block_runtime_stubs_and_labels = fun () -> () with [
+test x64_assemble_block_runtime_stubs_and_labels = fun -> () with [
     /mem/ReadWrite 'Shared
     /ctrl/Err
 ].
-    withHeap. fun ().
+    withHeap fun.
         ;; SysV x86_64 `tess_ctx_switch` + `tess_linux_clone_asm` + `_start`
         src = "mov rax, [rsp]\nlea rcx, [rsp + 8]\nmov [rdi + 0], rcx\nmov [rdi + 8], rbp\nmov [rdi + 16], rbx\nmov [rdi + 24], r12\nmov [rdi + 32], r13\nmov [rdi + 40], r14\nmov [rdi + 48], r15\nmov [rdi + 56], rax\nmov rsp, [rsi + 0]\nmov rbp, [rsi + 8]\nmov rbx, [rsi + 16]\nmov r12, [rsi + 24]\nmov r13, [rsi + 32]\nmov r14, [rsi + 40]\nmov r15, [rsi + 48]\njmp qword ptr [rsi + 56]\n"
         res = local x64/parse/assembleBlock 'Shared src
@@ -78,7 +78,7 @@ test x64_assemble_block_runtime_stubs_and_labels = fun () -> () with [
         unless res3.ok. /ctrl/fail 'X64Asm3 res3.err_msg
         t/expect. res3.bytes.len () > 16
 
-test a64_parse_format_roundtrip = fun () -> () with [/ctrl/Err].
+test a64_parse_format_roundtrip = fun -> () with [/ctrl/Err].
     samples = local [
         a64/Instruction{ .op = .stp, .rd = .x19, .rm = .x20, .rn = .x0, .imm = 0, .addr_mode = .signed_off }
         a64/Instruction{ .op = .stp, .rd = .x29, .rm = .x30, .rn = .x0, .imm = 80, .addr_mode = .signed_off }
@@ -109,11 +109,11 @@ test a64_parse_format_roundtrip = fun () -> () with [/ctrl/Err].
         t/expect. orig == reenc
         i <- i + 1
 
-test a64_assemble_block_runtime_stubs_and_labels = fun () -> () with [
+test a64_assemble_block_runtime_stubs_and_labels = fun -> () with [
     /mem/ReadWrite 'Shared
     /ctrl/Err
 ].
-    withHeap. fun ().
+    withHeap fun.
         ;; AArch64 `tess_linux_clone_asm` + `bl {tramp}`
         src = "sub x1, x1, #16\nstp x5, x6, [x1]\nmov x8, #220\nsvc #0\ncbnz x0, 1f\nmov x29, #0\nldp x9, x0, [sp], #16\nblr x9\nmov x0, #0\nmov x8, #93\nsvc #0\nbrk #0\n1:\nret\n"
         res = local a64/parse/assembleBlock 'Shared src

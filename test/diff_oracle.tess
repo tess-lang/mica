@@ -793,13 +793,13 @@ private verifyA64Reverse = fun R: Region, tmp_dir: ptr $Rt slice U8 -> ()
         /io/stdout.printVal cnt
         /io/stdout.println " instructions)"
 
-public main = fun () -> () with [/host/Interop].
+public main = fun -> () with [/host/Interop].
     :'Work do
         do
-            (/mem/systemAllocator 'Work).run. fun ().
-                (/fs/hostFsRead 'Work).run. fun ().
-                    (/fs/hostFsWrite 'Work).run. fun ().
-                        (/process/hostProcess 'Work).run. fun ().
+            (/mem/systemAllocator 'Work).run fun.
+                (/fs/hostFsRead 'Work).run fun.
+                    (/fs/hostFsWrite 'Work).run fun.
+                        (/process/hostProcess 'Work).run fun.
                             tmp_dir : ptr 'Constant slice U8 = if /host/argsCount () > 0.
                                 /host/arg 0
                             else

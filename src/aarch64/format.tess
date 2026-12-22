@@ -780,7 +780,7 @@ public formatToSlice = fun
     opts: inst/FormatOptions
 -> USize with [/mem/ReadWrite R].
     stream = local /io/fixedBufferStream buf
-    stream.runOut 'Fmt. fun (). formatWith 'Fmt ix opts
+    stream.runOut 'Fmt fun. formatWith 'Fmt ix opts
     stream.pos
 
 ;;; Default `/io/Format` instance for `Instruction` (ARM UAL syntax).

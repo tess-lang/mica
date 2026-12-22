@@ -532,7 +532,7 @@ public specs = [
 ]
 
 ;;; Returns the number of A64 encoding specifications in `specs`.
-public specCount = fun () -> USize.
+public specCount = fun -> USize.
     specs.len
 
 ;;; Returns the `idx`-th `EncodingSpec`.

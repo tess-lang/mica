@@ -859,7 +859,7 @@ public encodings = [
 ]
 
 ;;; Returns the number of encoding descriptors in `encodings`.
-public encodingCount = fun () -> USize.
+public encodingCount = fun -> USize.
     encodings.len
 
 ;;; Returns the `idx`-th encoding descriptor from `encodings`.

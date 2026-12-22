@@ -17,7 +17,7 @@ private expectFmt = fun ix: a64/Instruction, want: ptr $R slice U8 -> ()
         n = a64/formatToSlice buf[0 ..< 128] ix a64/FormatOptions{}
         /testing/expect. /str/eql buf[0 ..< n] want
 
-test aarch64_bitmask_imm_exhaustive = fun () -> () with [/ctrl/Err].
+test aarch64_bitmask_imm_exhaustive = fun -> () with [/ctrl/Err].
     ;; Exhaustively test every valid 13-bit `(N, immr, imms)` tuple for both 64-bit and 32-bit
     ;; logical immediates: `decode -> encode -> decode` must reproduce the exact bitmask value.
     valid_64 = local USize 0
@@ -57,7 +57,7 @@ test aarch64_bitmask_imm_exhaustive = fun () -> () with [/ctrl/Err].
     /testing/expect. a64/bits/encodeBitmaskImm 0xFFFFFFFFFFFFFFFF true == null
     /testing/expect. a64/bits/encodeBitmaskImm 0xFFFFFFFF false == null
 
-test aarch64_fp_imm8_exhaustive = fun () -> () with [/ctrl/Err].
+test aarch64_fp_imm8_exhaustive = fun -> () with [/ctrl/Err].
     ;; Every single 8-bit ARMv8 FP immediate (all 256 values) must round-trip losslessly.
     i = local U16 0
     while i < 256.
@@ -67,7 +67,7 @@ test aarch64_fp_imm8_exhaustive = fun () -> () with [/ctrl/Err].
         /testing/expectEqual b enc
         i <- i + 1
 
-test aarch64_golden_core_and_aliases = fun () -> () with [/ctrl/Err].
+test aarch64_golden_core_and_aliases = fun -> () with [/ctrl/Err].
     ;; nop -> 0xD503201F
     expectWord (a64/Instruction.nop ()) 0xD503201F
     expectFmt (a64/Instruction.nop ()) "nop"
@@ -157,7 +157,7 @@ test aarch64_golden_core_and_aliases = fun () -> () with [/ctrl/Err].
     expectWord ix_vfadd 0x4E22D420
     expectFmt ix_vfadd "fadd v0.4s, v1.4s, v2.4s"
 
-test aarch64_disassembler_stream = fun () -> () with [/ctrl/Err].
+test aarch64_disassembler_stream = fun -> () with [/ctrl/Err].
     ;; Prologue + add + epilogue (4 instructions = 16 bytes LE)
     buf = local [U8 0] ** 16
     words = local [U32 0xA9BF7BFD, 0x910003FD, 0x8B010000, 0xD65F03C0]
@@ -178,7 +178,7 @@ test aarch64_disassembler_stream = fun () -> () with [/ctrl/Err].
     /testing/expectEqual (USize 4) cnt
     /testing/expectEqual (USize 0) (dis.remaining ())
 
-test aarch64_prng_fuzz_exact_word_roundtrip = fun () -> () with [/ctrl/Err].
+test aarch64_prng_fuzz_exact_word_roundtrip = fun -> () with [/ctrl/Err].
     ;; Fuzz 20,000 targeted & pseudo-random 32-bit words:
     ;; every decoded instruction MUST format safely and re-encode to the EXACT same 32-bit word!
     st = local U64 0xD1B54A32D192ED03

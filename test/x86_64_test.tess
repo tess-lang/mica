@@ -42,7 +42,7 @@ private expectFormatAtt = fun ix: x86/Instruction, expected: ptr $R slice U8 -> 
         n = x86/formatToSlice buf[0 ..< 128] ix x86/FormatOptions{ .syntax = .att }
         /testing/expect. /str/eql buf[0 ..< n] expected
 
-test x86_64_mov_and_rex_encoding = fun () -> () with [/ctrl/Err].
+test x86_64_mov_and_rex_encoding = fun -> () with [/ctrl/Err].
     ;; mov rbx, rax -> 48 89 c3
     b1 = local [U8 0x48, 0x89, 0xC3]
     expectRoundTrip (x86/Instruction.binary .mov (regOp .rbx) (regOp .rax)) b1[0 ..< 3]
@@ -65,7 +65,7 @@ test x86_64_mov_and_rex_encoding = fun () -> () with [/ctrl/Err].
     expectRoundTrip (x86/Instruction.binary .mov (regOp .r15) (memOp m_rbp)) b4[0 ..< 4]
     expectFormat (x86/Instruction.binary .mov (regOp .r15) (memOp m_rbp)) "mov r15, qword ptr [rbp - 0x8]"
 
-test x86_64_modrm_sib_and_rip_corner_cases = fun () -> () with [/ctrl/Err].
+test x86_64_modrm_sib_and_rip_corner_cases = fun -> () with [/ctrl/Err].
     ;; [rsp] requires SIB (24) -> 48 8b 04 24
     m_rsp = x86/Mem.baseDisp .qword .rsp 0
     b_rsp = local [U8 0x48, 0x8B, 0x04, 0x24]
@@ -104,7 +104,7 @@ test x86_64_modrm_sib_and_rip_corner_cases = fun () -> () with [/ctrl/Err].
         .error e => /testing/expect. e == .high8_with_rex
         .okay _ => /ctrl/fail 'X86High8 "expected high8_with_rex error"
 
-test x86_64_specials_atomics_sse_bmi = fun () -> () with [/ctrl/Err].
+test x86_64_specials_atomics_sse_bmi = fun -> () with [/ctrl/Err].
     ;; endbr64 -> f3 0f 1e fa
     b_cet = local [U8 0xF3, 0x0F, 0x1E, 0xFA]
     expectRoundTrip (x86/Instruction.zero .endbr64) b_cet[0 ..< 4]
@@ -144,7 +144,7 @@ test x86_64_specials_atomics_sse_bmi = fun () -> () with [/ctrl/Err].
     b_int3 = local [U8 0xCC]
     expectRoundTrip (x86/Instruction.zero .int3) b_int3[0 ..< 1]
 
-test x86_64_disassembler_stream = fun () -> () with [/ctrl/Err].
+test x86_64_disassembler_stream = fun -> () with [/ctrl/Err].
     ;; push rbp; mov rbp, rsp; add edi, esi; mov eax, edi; pop rbp; ret
     code = local [U8 0x55, 0x48, 0x89, 0xE5, 0x01, 0xF7, 0x89, 0xF8, 0x5D, 0xC3]
     dis = local x86/disassembler code[0 ..< 10] 0x401000
@@ -207,7 +207,7 @@ private synthOp = fun spec: x86/table/OpSpec, op_w: U16, seed: U32 -> x86/Operan
         .fix_cl => regOp .cl
         .fix_imm1 => immOp 1
 
-test x86_64_exhaustive_table_roundtrip = fun () -> () with [/ctrl/Err].
+test x86_64_exhaustive_table_roundtrip = fun -> () with [/ctrl/Err].
     ;; Synthesize valid instructions for EVERY encoding descriptor in `table.encodings`
     ;; and assert encode -> decode -> re-encode canonical identity and formatting.
     n = x86/table/encodingCount ()
@@ -269,7 +269,7 @@ test x86_64_exhaustive_table_roundtrip = fun () -> () with [/ctrl/Err].
         i <- i + 1
     /testing/expect. checked > 800
 
-test x86_64_prng_fuzz_decode_roundtrip = fun () -> () with [/ctrl/Err].
+test x86_64_prng_fuzz_decode_roundtrip = fun -> () with [/ctrl/Err].
     ;; Deterministic xorshift64 fuzz sweep over 5,000 random byte sequences:
     ;; verify total safety and decode -> format -> re-encode -> decode stability.
     st = local U64 0x9E3779B97F4A7C15
@@ -306,7 +306,7 @@ test x86_64_prng_fuzz_decode_roundtrip = fun () -> () with [/ctrl/Err].
         iter <- iter + 1
     /testing/expect. decoded_ok > 100
 
-test tag_ranges_matches_encodings = fun () -> () with [/ctrl/Err].
+test tag_ranges_matches_encodings = fun -> () with [/ctrl/Err].
     tbl = ~/x86_64/table
     starts = local [U16 0] ** 352
     lens = local [U16 0] ** 352
