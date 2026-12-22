@@ -8,7 +8,7 @@ enc = ~/aarch64/encode
 dec = ~/aarch64/decode
 fmt = ~/aarch64/format
 
-private lib_version = "0.5.0"
+private lib_version = "0.6.0"
 
 ;;; Caller-allocated opaque AArch64 instruction buffer (`ma64_inst_size()` bytes, `ma64_inst_align()` aligned).
 public Ma64Inst = newtype Opaque
