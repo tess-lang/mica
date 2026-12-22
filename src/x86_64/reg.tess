@@ -110,7 +110,7 @@ public Register = enum [/attr/backing U8] {
 
 public reg_count : USize = 91
 
-private reg_names : array 91 (ptr 'Constant slice U8) = [
+private reg_names : array _ str 'Constant = [
     "rax", "rcx", "rdx", "rbx", "rsp", "rbp", "rsi", "rdi"
     "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15"
     "eax", "ecx", "edx", "ebx", "esp", "ebp", "esi", "edi"
@@ -137,7 +137,7 @@ public regToRaw = fun r: Register -> U8.
     U8 r
 
 ;;; Returns the canonical lowercase register name (e.g. `"rax"`, `"xmm0"`).
-public regName = fun r: Register -> ptr 'Constant slice U8.
+public regName = fun r: Register -> str 'Constant.
     idx = USize (U8 r)
     if idx < reg_count. reg_names[idx] else "invalid"
 

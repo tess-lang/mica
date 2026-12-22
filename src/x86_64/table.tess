@@ -183,7 +183,7 @@ private mk = fun
     }
 
 ;;; Canonical lowercase Intel mnemonic names indexed by `Tag`.
-public tag_names : array 352 (ptr 'Constant slice U8) = [
+public tag_names : array _ str 'Constant = [
     ;; Data movement, conversion & stack (0..20)
     "mov", "movabs", "movzx", "movsx", "movsxd", "lea", "xchg", "bswap"
     "movbe", "push", "pop", "pushf", "popf", "enter", "leave", "cbw"
@@ -246,7 +246,7 @@ public tag_names : array 352 (ptr 'Constant slice U8) = [
 ]
 
 ;;; Returns the canonical Intel mnemonic string for `tag`.
-public tagName = fun tag: inst/Tag -> ptr 'Constant slice U8.
+public tagName = fun tag: inst/Tag -> str 'Constant.
     idx = USize (U16 tag)
     if idx < inst/tag_count. tag_names[idx] else "invalid"
 
@@ -876,7 +876,7 @@ private tr = fun start: U16, len: U16 -> TagRange.
     TagRange{ .start = start, .len = len }
 
 ;;; O(1) static lookup table mapping `U16 tag` to its contiguous range in `encodings`.
-public tag_ranges : array 352 TagRange = [
+public tag_ranges : array _ TagRange = [
     tr 0 9, tr 9 1, tr 10 2, tr 12 2, tr 14 2, tr 16 1, tr 20 3, tr 23 1
     tr 24 2, tr 26 4, tr 30 2, tr 32 1, tr 33 1, tr 34 1, tr 35 1, tr 36 1
     tr 37 1, tr 38 1, tr 39 1, tr 40 1, tr 41 1, tr 42 1, tr 43 1, tr 44 1

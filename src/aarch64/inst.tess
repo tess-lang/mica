@@ -22,7 +22,7 @@ public Cond = enum [/attr/backing U8] {
     .nv = 15
 }
 
-private cond_names : array 16 (ptr 'Constant slice U8) = [
+private cond_names : array _ str 'Constant = [
     "eq", "ne", "cs", "cc", "mi", "pl", "vs", "vc"
     "hi", "ls", "ge", "lt", "gt", "le", "al", "nv"
 ]
@@ -32,7 +32,7 @@ public condFromU8 = fun v: U8 -> Cond.
     /unsafe/eraseAction (/refl/bitCast Cond (v band 15))
 
 ;;; Returns the canonical ARM UAL lowercase condition suffix (`"eq"`, `"ne"`, ...).
-public condName = fun c: Cond -> ptr 'Constant slice U8.
+public condName = fun c: Cond -> str 'Constant.
     cond_names[USize (U8 c)]
 
 ;;; Returns the inverted condition code (flips bit 0).
@@ -48,7 +48,7 @@ public ShiftKind = enum [/attr/backing U8] {
 }
 
 ;;; Returns the lowercase ARM UAL shift name.
-public shiftName = fun s: ShiftKind -> ptr 'Constant slice U8.
+public shiftName = fun s: ShiftKind -> str 'Constant.
     match s.
         .lsl => "lsl"
         .lsr => "lsr"
@@ -67,7 +67,7 @@ public ExtendKind = enum [/attr/backing U8] {
     .sxtx = 7
 }
 
-private extend_names : array 8 (ptr 'Constant slice U8) = [
+private extend_names : array _ str 'Constant = [
     "uxtb", "uxth", "uxtw", "uxtx", "sxtb", "sxth", "sxtw", "sxtx"
 ]
 
@@ -76,7 +76,7 @@ public extendFromU8 = fun v: U8 -> ExtendKind.
     /unsafe/eraseAction (/refl/bitCast ExtendKind (v band 7))
 
 ;;; Returns the lowercase ARM UAL extend specifier name.
-public extendName = fun e: ExtendKind -> ptr 'Constant slice U8.
+public extendName = fun e: ExtendKind -> str 'Constant.
     extend_names[USize (U8 e)]
 
 ;;; Load/Store addressing mode.
@@ -107,7 +107,7 @@ public BarrierOpt = enum [/attr/backing U8] {
 }
 
 ;;; Returns the canonical ARM UAL barrier option name (or `null` for raw `#imm` fallback).
-public barrierOptName = fun crm: U8 -> opt ptr 'Constant slice U8.
+public barrierOptName = fun crm: U8 -> opt str 'Constant.
     if crm == 1. "oshld"
     else if crm == 2. "oshst"
     else if crm == 3. "osh"

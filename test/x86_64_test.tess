@@ -14,7 +14,7 @@ private relOp = fun r: I32 -> x86/Operand.
 private memOp = fun m: x86/Mem -> x86/Operand.
     x86/Operand{ .mem = m }
 
-private expectRoundTrip = fun ix: x86/Instruction, expected_bytes: ptr $R slice U8 -> ()
+private expectRoundTrip = fun ix: x86/Instruction, expected_bytes: str $R -> ()
     with [/mem/Read R, /ctrl/Err].
         enc_res = x86/encode ix
         match enc_res.
@@ -30,13 +30,13 @@ private expectRoundTrip = fun ix: x86/Instruction, expected_bytes: ptr $R slice 
                         /testing/expectEqual eb.len dr.len
                         /testing/expect. dr.inst == ix
 
-private expectFormat = fun ix: x86/Instruction, expected: ptr $R slice U8 -> ()
+private expectFormat = fun ix: x86/Instruction, expected: str $R -> ()
     with [/mem/Read R, /ctrl/Err].
         buf = local [U8 0] ** 128
         n = x86/formatToSlice buf[0 ..< 128] ix x86/FormatOptions{}
         /testing/expect. /str/eql buf[0 ..< n] expected
 
-private expectFormatAtt = fun ix: x86/Instruction, expected: ptr $R slice U8 -> ()
+private expectFormatAtt = fun ix: x86/Instruction, expected: str $R -> ()
     with [/mem/Read R, /ctrl/Err].
         buf = local [U8 0] ** 128
         n = x86/formatToSlice buf[0 ..< 128] ix x86/FormatOptions{ .syntax = .att }

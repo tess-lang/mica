@@ -39,26 +39,26 @@ public Mx64Tag = newtype inst/Tag
 ;;; Architectural `x86_64` register identifier (`0xFF` denotes an absent optional register).
 public Mx64Reg = newtype reg/Register
 
-private sliceFromCIn = fun p: opt ptr 'CIn buffer U8, len: USize -> ptr 'CIn slice U8.
+private sliceFromCIn = fun p: opt ptr 'CIn buffer U8, len: USize -> str 'CIn.
     if p is val ptr_v, len > 0.
         /unsafe/eraseAction ptr_v[0 ..< len]
     else
         /mem/emptySlice 'CIn U8
 
-private sliceFromCOut = fun p: opt ptr 'C buffer U8, len: USize -> ptr 'C slice U8.
+private sliceFromCOut = fun p: opt ptr 'C buffer U8, len: USize -> str 'C.
     if p is val ptr_v, len > 0.
         /unsafe/eraseAction ptr_v[0 ..< len]
     else
         /mem/emptySlice 'C U8
 
-private sliceFromCStrOut = fun p: opt ptr 'C buffer [/attr/sentinel 0] U8, len: USize -> ptr 'C slice U8.
+private sliceFromCStrOut = fun p: opt ptr 'C buffer [/attr/sentinel 0] U8, len: USize -> str 'C.
     if p is val ptr_v, len > 0.
         raw : ptr 'C buffer U8 = /unsafe/eraseAction (/refl/bitCast (ptr 'C buffer U8) ptr_v)
         /unsafe/eraseAction raw[0 ..< len]
     else
         /mem/emptySlice 'C U8
 
-private asConstCStr = fun s: ptr 'Constant slice U8 -> /c/NonNullConstCStr.
+private asConstCStr = fun s: str 'Constant -> /c/NonNullConstCStr.
     /unsafe/eraseAction (/refl/bitCast /c/NonNullConstCStr s.ptr)
 
 private castInstPtr = fun raw: ptr $R Mx64Inst -> ptr R inst/Instruction.

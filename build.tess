@@ -8,9 +8,9 @@ private OwnedStr = fun R: Region -> Type. /mem/ArrayList R U8
 
 private buildOneLib = fun
     ctx: ptr $R (/build/BuildCtx R)
-    lib_stem: ptr $Rs slice U8
-    entry_rel: ptr $Re slice U8
-    hdr_name: ptr $Rh slice U8
+    lib_stem: str $Rs
+    entry_rel: str $Re
+    hdr_name: str $Rh
 -> () with [/mem/Read Rs, /mem/Read Re, /mem/Read Rh, ...(/build/NativeBuildEffects R)].
     mode = ctx.mode ()
     host_os = ctx.hostOs ()
@@ -121,7 +121,7 @@ private buildLibAArch64 = fun ctx: ptr $R (/build/BuildCtx R) -> () with (/build
 
 private runTestTarget = fun
     ctx: ptr $R (/build/BuildCtx R)
-    target: ptr $Rt slice U8
+    target: str $Rt
 -> () with [/mem/Read Rt, ...(/build/NativeBuildEffects R)].
     man_p = local ctx.path "package.tess"
     defer man_p.deinit ()
@@ -195,8 +195,8 @@ private testDiff = fun ctx: ptr $R (/build/BuildCtx R) -> () with (/build/Native
 
 private checkHeaderClean = fun
     ctx: ptr $R (/build/BuildCtx R)
-    hdr_path: ptr $Rp slice U8
-    required_pfx: ptr $Rq slice U8
+    hdr_path: str $Rp
+    required_pfx: str $Rq
 -> () with [/mem/Read Rp, /mem/Read Rq, ...(/build/NativeBuildEffects R)].
     data = /fs/readFile R hdr_path
     defer when data.len > 0. /mem/free data
@@ -296,7 +296,7 @@ private testC = fun ctx: ptr $R (/build/BuildCtx R) -> () with (/build/NativeBui
         defer r2.deinit ()
         ctx.runChecked @r2 "shared C11 consumer failed"
 
-    cxx_bin : opt ptr 'Constant slice U8 = if ctx.hasTool "c++". "c++"
+    cxx_bin : opt str 'Constant = if ctx.hasTool "c++". "c++"
         else if ctx.hasTool "g++". "g++"
         else if ctx.hasTool "clang++". "clang++"
         else null
@@ -322,7 +322,7 @@ private testC = fun ctx: ptr $R (/build/BuildCtx R) -> () with (/build/NativeBui
 
 private checkTarget = fun
     ctx: ptr $R (/build/BuildCtx R)
-    target: ptr $Rt slice U8
+    target: str $Rt
 -> () with [/mem/Read Rt, ...(/build/NativeBuildEffects R)].
     man_p = local ctx.path "package.tess"
     defer man_p.deinit ()

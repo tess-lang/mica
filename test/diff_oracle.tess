@@ -10,7 +10,7 @@ private immOp = fun v: I64 -> x86/Operand. x86/Operand{ .imm = v }
 private relOp = fun r: I32 -> x86/Operand. x86/Operand{ .rel = r }
 private memOp = fun m: x86/Mem -> x86/Operand. x86/Operand{ .mem = m }
 
-private hasTool = fun R: Region, prog: ptr 'Constant slice U8 -> Bool
+private hasTool = fun R: Region, prog: str 'Constant -> Bool
     with [/mem/ReadWrite R, /mem/Alloc R, /process/Process R, /host/Interop, /ctrl/Err].
         cmd = local (/process/Command R).init "which"
         defer cmd.deinit ()
@@ -20,7 +20,7 @@ private hasTool = fun R: Region, prog: ptr 'Constant slice U8 -> Bool
         defer c.deinit ()
         c.exit_code == 0
 
-private firstWord = fun s: ptr $R slice U8 -> ptr R slice U8 with [/mem/Read R].
+private firstWord = fun s: str $R -> str R with [/mem/Read R].
     i = local USize 0
     while i < s.len and (s[i] == ' ' or s[i] == '\t').
         i <- i + 1
@@ -29,7 +29,7 @@ private firstWord = fun s: ptr $R slice U8 -> ptr R slice U8 with [/mem/Read R].
         i <- i + 1
     s[start ..< i]
 
-private extractObjdumpMnemonic = fun line: ptr $R slice U8 -> opt ptr R slice U8 with [/mem/Read R].
+private extractObjdumpMnemonic = fun line: str $R -> opt str R with [/mem/Read R].
     ;; GNU objdump lines look like: `   0:\t48 89 c3 \tmov    rbx,rax`
     ;; Find the second tab (`\t`), then return the mnemonic token.
     tabs = local U8 0
@@ -48,7 +48,7 @@ private extractObjdumpMnemonic = fun line: ptr $R slice U8 -> opt ptr R slice U8
     when w.len == 0. return null
     w
 
-private x86Canon = fun m: ptr $R slice U8 -> opt ptr 'Constant slice U8 with [/mem/Read R].
+private x86Canon = fun m: str $R -> opt str 'Constant with [/mem/Read R].
     if /str/eql m "jz". "je"
     else if /str/eql m "jnz". "jne"
     else if /str/eql m "jnae" or /str/eql m "jc". "jb"
@@ -69,7 +69,7 @@ private x86Canon = fun m: ptr $R slice U8 -> opt ptr 'Constant slice U8 with [/m
     else if /str/eql m "data16". "nop"
     else null
 
-private x86MnemonicEql = fun a: ptr $Ra slice U8, b: ptr $Rb slice U8 -> Bool
+private x86MnemonicEql = fun a: str $Ra, b: str $Rb -> Bool
     with [/mem/Read Ra, /mem/Read Rb].
         when /str/eql a b. return true
         match x86Canon a.
@@ -80,13 +80,13 @@ private x86MnemonicEql = fun a: ptr $Ra slice U8, b: ptr $Rb slice U8 -> Bool
                 val cb => /str/eql a cb
                 null => false
 
-private a64Canon = fun m: ptr $R slice U8 -> opt ptr 'Constant slice U8 with [/mem/Read R].
+private a64Canon = fun m: str $R -> opt str 'Constant with [/mem/Read R].
     if /str/eql m "b.hs". "b.cs"
     else if /str/eql m "b.lo". "b.cc"
     else if /str/eql m "movi". "mov"
     else null
 
-private a64MnemonicEql = fun a: ptr $Ra slice U8, b: ptr $Rb slice U8 -> Bool
+private a64MnemonicEql = fun a: str $Ra, b: str $Rb -> Bool
     with [/mem/Read Ra, /mem/Read Rb].
         when /str/eql a b. return true
         match a64Canon a.
@@ -99,7 +99,7 @@ private a64MnemonicEql = fun a: ptr $Ra slice U8, b: ptr $Rb slice U8 -> Bool
 
 private appendHexBytesForLlvmMc = fun
     buf: ptr $Rb (/mem/ArrayList $R U8)
-    data: ptr $Rd slice U8
+    data: str $Rd
 -> () with [/mem/Read Rd, /mem/ReadWrite Rb, /mem/ReadWrite R, /mem/Alloc R, /ctrl/Err].
     hex_chars = "0123456789abcdef"
     i = local USize 0
@@ -112,7 +112,7 @@ private appendHexBytesForLlvmMc = fun
         i <- i + 1
     buf.append '\n'
 
-private verifyX86Forward = fun R: Region, tmp_dir: ptr $Rt slice U8 -> ()
+private verifyX86Forward = fun R: Region, tmp_dir: str $Rt -> ()
     with [
         /mem/Read Rt
         /mem/ReadWrite R
@@ -313,7 +313,7 @@ private verifyX86Forward = fun R: Region, tmp_dir: ptr $Rt slice U8 -> ()
                 when extractObjdumpMnemonic line is val mn_raw.
                     when matched < csl.len.
                         want_ix = csl[matched]
-                        want_mn : ptr 'Constant slice U8 = if want_ix.prefixes band x86/bits/PFX_LOCK != 0.
+                        want_mn : str 'Constant = if want_ix.prefixes band x86/bits/PFX_LOCK != 0.
                             "lock"
                         else
                             x86/tagName want_ix.tag
@@ -394,7 +394,7 @@ private verifyX86Forward = fun R: Region, tmp_dir: ptr $Rt slice U8 -> ()
             /io/stdout.printVal matched
             /io/stdout.println " instructions)"
 
-private verifyX86Reverse = fun R: Region, tmp_dir: ptr $Rt slice U8 -> ()
+private verifyX86Reverse = fun R: Region, tmp_dir: str $Rt -> ()
     with [
         /mem/Read Rt
         /mem/ReadWrite R
@@ -461,7 +461,7 @@ private verifyX86Reverse = fun R: Region, tmp_dir: ptr $Rt slice U8 -> ()
         /io/stdout.printVal cnt
         /io/stdout.println " instructions)"
 
-private verifyA64Forward = fun R: Region, tmp_dir: ptr $Rt slice U8 -> ()
+private verifyA64Forward = fun R: Region, tmp_dir: str $Rt -> ()
     with [
         /mem/Read Rt
         /mem/ReadWrite R
@@ -730,7 +730,7 @@ private verifyA64Forward = fun R: Region, tmp_dir: ptr $Rt slice U8 -> ()
             /io/stdout.printVal matched
             /io/stdout.println " instructions)"
 
-private verifyA64Reverse = fun R: Region, tmp_dir: ptr $Rt slice U8 -> ()
+private verifyA64Reverse = fun R: Region, tmp_dir: str $Rt -> ()
     with [
         /mem/Read Rt
         /mem/ReadWrite R
@@ -800,7 +800,7 @@ public main = fun -> () with [/host/Interop].
                 (/fs/hostFsRead 'Work).run fun.
                     (/fs/hostFsWrite 'Work).run fun.
                         (/process/hostProcess 'Work).run fun.
-                            tmp_dir : ptr 'Constant slice U8 = if /host/argsCount () > 0.
+                            tmp_dir : str 'Constant = if /host/argsCount () > 0.
                                 /host/arg 0
                             else
                                 "tess-out/tmp/diff_oracle"

@@ -11,7 +11,7 @@ private expectWord = fun ix: a64/Instruction, want: U32 -> () with [/ctrl/Err].
                 .error _ => /ctrl/fail 'A64Decode "decode failed on freshly encoded word"
                 .okay dec_ix => /testing/expect. dec_ix == ix
 
-private expectFmt = fun ix: a64/Instruction, want: ptr $R slice U8 -> ()
+private expectFmt = fun ix: a64/Instruction, want: str $R -> ()
     with [/mem/Read R, /ctrl/Err].
         buf = local [U8 0] ** 128
         n = a64/formatToSlice buf[0 ..< 128] ix a64/FormatOptions{}

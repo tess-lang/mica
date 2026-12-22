@@ -596,7 +596,7 @@ public encode = fun ix: inst/Instruction -> /ctrl/Result inst/EncodeError inst/E
 
 ;;; Encodes a single `x86_64` instruction directly into caller buffer `dst`, returning byte count.
 public encodeInto = fun
-    dst: ptr $R slice U8
+    dst: str $R
     ix: inst/Instruction
 -> /ctrl/Result inst/EncodeError U8 with [/mem/Write R].
     match encode ix.

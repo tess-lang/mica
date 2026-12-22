@@ -899,7 +899,7 @@ public encode = fun ix: inst/Instruction -> /ctrl/Result inst/EncodeError U32.
     .error last_err
 
 ;;; Encodes a single AArch64 instruction into 4 little-endian bytes inside `dst`.
-public encodeBytes = fun dst: ptr $R slice U8, ix: inst/Instruction -> /ctrl/Result inst/EncodeError U8
+public encodeBytes = fun dst: str $R, ix: inst/Instruction -> /ctrl/Result inst/EncodeError U8
     with [/mem/Write R].
         when dst.len < 4. return .error .buffer_too_small
         match encode ix.

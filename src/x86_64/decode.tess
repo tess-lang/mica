@@ -5,13 +5,13 @@ bits = ~/x86_64/bits
 inst = ~/x86_64/inst
 tbl = ~/x86_64/table
 
-private readLe16 = fun bytes: ptr $R slice U8, off: USize -> U16 with [/mem/Read R].
+private readLe16 = fun bytes: str $R, off: USize -> U16 with [/mem/Read R].
     /bits/readLeU16 bytes off
 
-private readLe32 = fun bytes: ptr $R slice U8, off: USize -> U32 with [/mem/Read R].
+private readLe32 = fun bytes: str $R, off: USize -> U32 with [/mem/Read R].
     /bits/readLeU32 bytes off
 
-private readLe64 = fun bytes: ptr $R slice U8, off: USize -> U64 with [/mem/Read R].
+private readLe64 = fun bytes: str $R, off: USize -> U64 with [/mem/Read R].
     /bits/readLeU64 bytes off
 
 private signExtend8 = fun b: U8 -> I64.
@@ -75,7 +75,7 @@ private decodeRegForSpec = fun spec: tbl/OpSpec, id: U8, has_rex: Bool, op_w: U1
         _ => null
 
 private decodeMemOperand = fun
-    bytes: ptr $R slice U8
+    bytes: str $R
     pos_ptr: ptr $Rp USize
     mrm: bits/ModRm
     rex_x: Bool
@@ -159,7 +159,7 @@ private decodeMemOperand = fun
 private decodeImmForSpec = fun
     spec: tbl/OpSpec
     op_w: U16
-    bytes: ptr $R slice U8
+    bytes: str $R
     pos_ptr: ptr $Rp USize
 -> /ctrl/Result inst/DecodeError inst/Operand with [/mem/Read R, /mem/ReadWrite Rp].
     match spec.
@@ -295,7 +295,7 @@ private matchCandidate = fun
 
 private decodeRmOp = fun
     spec: tbl/OpSpec
-    bytes: ptr $R slice U8
+    bytes: str $R
     pos_ptr: ptr $Rp USize
     mrm: bits/ModRm
     rm_id: U8
@@ -314,7 +314,7 @@ private decodeRmOp = fun
         decodeMemOperand bytes pos_ptr mrm rex_x rex_b has_addr32 seg_byte msz
 
 ;;; Decodes a single `x86_64` instruction starting at `bytes[0]`.
-public decode = fun bytes: ptr $R slice U8 -> /ctrl/Result inst/DecodeError inst/DecodeResult
+public decode = fun bytes: str $R -> /ctrl/Result inst/DecodeError inst/DecodeResult
     with [/mem/Read R].
         when bytes.len == 0. return .error .empty_input
 
@@ -634,14 +634,14 @@ public decode = fun bytes: ptr $R slice U8 -> /ctrl/Result inst/DecodeError inst
 public Disassembler = fun R: Region -> Type.
     newtype struct {
         ;;; Input machine-code slice.
-        .bytes: ptr R slice U8
+        .bytes: str R
         ;;; Current byte offset within `.bytes`.
         .pos: USize = 0
         ;;; Base virtual address corresponding to byte offset `0`.
         .base_rip: U64 = 0
     } with
         ;;; Creates a `Disassembler` starting at offset `0` and virtual address `base_rip`.
-        public init = fun bytes: ptr R slice U8, base_rip: U64 -> Self.
+        public init = fun bytes: str R, base_rip: U64 -> Self.
             Self{ .bytes = bytes, .pos = 0, .base_rip = base_rip }
 
         ;;; Returns the current byte offset into the stream.
@@ -670,5 +670,5 @@ public Disassembler = fun R: Region -> Type.
                     .error e => .error e
 
 ;;; Convenience constructor inferring the input slice region `R`.
-public disassembler = fun bytes: ptr $R slice U8, base_rip: U64 -> Disassembler R.
+public disassembler = fun bytes: str $R, base_rip: U64 -> Disassembler R.
     (Disassembler R).init bytes base_rip

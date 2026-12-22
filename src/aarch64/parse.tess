@@ -35,7 +35,7 @@ public AssembleResult = fun R: Region -> Type.
     newtype struct {
         .ok: Bool = true
         .err_line: U32 = 0
-        .err_msg: ptr 'Constant slice U8 = ""
+        .err_msg: str 'Constant = ""
         .bytes: /mem/ArrayList R U8 = (/mem/ArrayList R U8).empty
         .fixups: /mem/ArrayList R AsmFixup = (/mem/ArrayList R AsmFixup).empty
     } with
@@ -62,7 +62,7 @@ private isIdentChar = fun b: U8 -> Bool.
 private toLower = fun b: U8 -> U8.
     if b >= 'A' and b <= 'Z'. b + 32 else b
 
-private eqlIgnoreCase = fun a: ptr $Ra slice U8, b: ptr $Rb slice U8 -> Bool with [
+private eqlIgnoreCase = fun a: str $Ra, b: str $Rb -> Bool with [
     /mem/Read Ra
     /mem/Read Rb
 ].
@@ -74,7 +74,7 @@ private eqlIgnoreCase = fun a: ptr $Ra slice U8, b: ptr $Rb slice U8 -> Bool wit
     true
 
 ;;; Parses an AArch64 register name (e.g. `"x0"`, `"sp"`, `"xzr"`, `"fp"`, `"lr"`, `"d8"`).
-public parseReg = fun name: ptr $Rn slice U8 -> opt reg/Reg with [/mem/Read Rn].
+public parseReg = fun name: str $Rn -> opt reg/Reg with [/mem/Read Rn].
     when eqlIgnoreCase name "fp". return .x29
     when eqlIgnoreCase name "lr". return .x30
     i = local U16 0
@@ -85,7 +85,7 @@ public parseReg = fun name: ptr $Rn slice U8 -> opt reg/Reg with [/mem/Read Rn].
     null
 
 ;;; Parses an ARM condition code suffix (e.g. `"eq"`, `"ne"`, `"hs"`/`"cs"`, `"lo"`/`"cc"`).
-public parseCond = fun name: ptr $Rn slice U8 -> opt inst/Cond with [/mem/Read Rn].
+public parseCond = fun name: str $Rn -> opt inst/Cond with [/mem/Read Rn].
     when eqlIgnoreCase name "hs". return .cs
     when eqlIgnoreCase name "lo". return .cc
     i = local U8 0
@@ -96,7 +96,7 @@ public parseCond = fun name: ptr $Rn slice U8 -> opt inst/Cond with [/mem/Read R
     null
 
 ;;; Parses a known AArch64 system register name (e.g. `"tpidr_el0"`, `"nzcv"`).
-public parseSysReg = fun name: ptr $Rn slice U8 -> opt U16 with [/mem/Read Rn].
+public parseSysReg = fun name: str $Rn -> opt U16 with [/mem/Read Rn].
     when eqlIgnoreCase name "tpidr_el0". return reg/SYS_TPIDR_EL0
     when eqlIgnoreCase name "tpidrro_el0". return reg/SYS_TPIDRRO_EL0
     when eqlIgnoreCase name "nzcv". return reg/SYS_NZCV
@@ -108,7 +108,7 @@ public parseSysReg = fun name: ptr $Rn slice U8 -> opt U16 with [/mem/Read Rn].
     when eqlIgnoreCase name "dczid_el0". return reg/SYS_DCZID_EL0
     null
 
-private parseBarrier = fun name: ptr $Rn slice U8 -> opt U8 with [/mem/Read Rn].
+private parseBarrier = fun name: str $Rn -> opt U8 with [/mem/Read Rn].
     when eqlIgnoreCase name "oshld". return 1
     when eqlIgnoreCase name "oshst". return 2
     when eqlIgnoreCase name "osh". return 3
@@ -123,14 +123,14 @@ private parseBarrier = fun name: ptr $Rn slice U8 -> opt U8 with [/mem/Read Rn].
     when eqlIgnoreCase name "sy". return 15
     null
 
-private parseShift = fun name: ptr $Rn slice U8 -> opt inst/ShiftKind with [/mem/Read Rn].
+private parseShift = fun name: str $Rn -> opt inst/ShiftKind with [/mem/Read Rn].
     when eqlIgnoreCase name "lsl". return .lsl
     when eqlIgnoreCase name "lsr". return .lsr
     when eqlIgnoreCase name "asr". return .asr
     when eqlIgnoreCase name "ror". return .ror
     null
 
-private parseExtend = fun name: ptr $Rn slice U8 -> opt inst/ExtendKind with [/mem/Read Rn].
+private parseExtend = fun name: str $Rn -> opt inst/ExtendKind with [/mem/Read Rn].
     when eqlIgnoreCase name "uxtb". return .uxtb
     when eqlIgnoreCase name "uxth". return .uxth
     when eqlIgnoreCase name "uxtw". return .uxtw
@@ -143,7 +143,7 @@ private parseExtend = fun name: ptr $Rn slice U8 -> opt inst/ExtendKind with [/m
 
 private Cursor = fun R: Region -> Type.
     struct {
-        .src: ptr R slice U8
+        .src: str R
         .pos: USize = 0
         .base_off: USize = 0
     }
@@ -159,7 +159,7 @@ private consumeComma = fun c: ptr $Rc (Cursor $Rs) -> Bool with [/mem/Read Rs, /
         return true
     false
 
-private readWord = fun c: ptr $Rc (Cursor $Rs) -> ptr Rs slice U8 with [
+private readWord = fun c: ptr $Rc (Cursor $Rs) -> str Rs with [
     /mem/Read Rs
     /mem/ReadWrite Rc
 ].
@@ -236,7 +236,7 @@ private parseRegOp = fun c: ptr $Rc (Cursor $Rs) -> opt reg/Reg with [
         return null
     r
 
-private parseSymPlaceholder = fun c: ptr $Rc (Cursor $Rs) -> opt (struct { .start: U32, .len: U32 })
+private parseSymPlaceholder = fun c: ptr $Rc (Cursor $Rs) -> opt struct { .start: U32, .len: U32 }
     with [/mem/Read Rs, /mem/ReadWrite Rc].
         skipWs c
         when c.pos >= c.src.len or c.src[c.pos] != '{'. return null
@@ -377,7 +377,7 @@ private parseOptionalShiftOrExtend = fun
     true
 
 private parseLineInst = fun
-    line: ptr $Rs slice U8
+    line: str $Rs
     base_off: USize
     out_ix: ptr $Ri inst/Instruction
     out_ref: ptr $Rref ParsedTargetRef
@@ -749,7 +749,7 @@ private parseLineInst = fun
     true
 
 ;;; Parses a single ARM-UAL `aarch64` instruction into an `Instruction`.
-public parseInstruction = fun line: ptr $Rs slice U8 -> opt inst/Instruction with [/mem/Read Rs].
+public parseInstruction = fun line: str $Rs -> opt inst/Instruction with [/mem/Read Rs].
     ix = local inst/Instruction{}
     tref = local ParsedTargetRef{}
     if parseLineInst line 0 @ix @tref and tref.kind == 0. ix else null
@@ -768,13 +768,13 @@ private LocalPatch = struct {
     .line: U32 = 0
 }
 
-private patchU32Le = fun bs: ptr $Rb slice U8, off: USize, w: U32 -> () with [/mem/ReadWrite Rb].
+private patchU32Le = fun bs: str $Rb, off: USize, w: U32 -> () with [/mem/ReadWrite Rb].
     bs[off] <- /instr/castWrap U8 (w band 0xFF)
     bs[off + 1] <- /instr/castWrap U8 ((w bshr 8) band 0xFF)
     bs[off + 2] <- /instr/castWrap U8 ((w bshr 16) band 0xFF)
     bs[off + 3] <- /instr/castWrap U8 ((w bshr 24) band 0xFF)
 
-private stripComment = fun s: ptr $Rs slice U8 -> ptr Rs slice U8 with [/mem/Read Rs].
+private stripComment = fun s: str $Rs -> str Rs with [/mem/Read Rs].
     i = local USize 0
     while i < s.len.
         when s[i] == '/' and i + 1 < s.len and s[i + 1] == '/'.
@@ -782,7 +782,7 @@ private stripComment = fun s: ptr $Rs slice U8 -> ptr Rs slice U8 with [/mem/Rea
         i <- i + 1
     s
 
-private trimBounds = fun src: ptr $Rs slice U8, start0: USize, end0: USize -> struct { .start: USize, .end: USize }
+private trimBounds = fun src: str $Rs, start0: USize, end0: USize -> struct { .start: USize, .end: USize }
     with [/mem/Read Rs].
         s = local start0
         e = local end0
@@ -791,7 +791,7 @@ private trimBounds = fun src: ptr $Rs slice U8, start0: USize, end0: USize -> st
         { .start = s, .end = e }
 
 ;;; Assembles a multi-line `aarch64` ARM-UAL assembly block into machine code bytes and external symbol fixups.
-public assembleBlock = fun R: Region, src: ptr $Rs slice U8 -> AssembleResult R
+public assembleBlock = fun R: Region, src: str $Rs -> AssembleResult R
     with [/mem/Read Rs, /mem/ReadWrite R, /mem/Alloc R, /ctrl/Err].
         res = local (AssembleResult R){}
         unwind defer res.deinit ()

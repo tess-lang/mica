@@ -73,7 +73,7 @@ private mk = fun op: inst/Op, mask: U32, bits: U32, class: FormatClass, aux: U8 
     EncodingSpec{ .op = op, .mask = mask, .bits = bits, .class = class, .aux = aux }
 
 ;;; Base mnemonic names indexed by `Op` (`0..309`).
-public op_names : array 310 (ptr 'Constant slice U8) = [
+public op_names : array _ str 'Constant = [
     ;; Data processing - Immediate (0..16)
     "adr", "adrp", "add", "adds", "sub", "subs", "and", "orr"
     "eor", "ands", "movn", "movz", "movk", "sbfm", "bfm", "ubfm", "extr"
@@ -125,7 +125,7 @@ public op_names : array 310 (ptr 'Constant slice U8) = [
 ]
 
 ;;; Returns the canonical ARM UAL base mnemonic for `op`.
-public opName = fun op: inst/Op -> ptr 'Constant slice U8.
+public opName = fun op: inst/Op -> str 'Constant.
     idx = USize (U16 op)
     if idx < inst/op_count. op_names[idx] else "invalid"
 

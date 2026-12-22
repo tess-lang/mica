@@ -27,7 +27,7 @@ private writeSignedHex = fun Tag: Symbol, v: I64, opts: inst/FormatOptions -> ()
     else
         writeHexU64 Tag (/instr/castWrap U64 v) opts
 
-private memSizeIntel = fun sz: inst/MemSize -> ptr 'Constant slice U8.
+private memSizeIntel = fun sz: inst/MemSize -> str 'Constant.
     match sz.
         .byte => "byte ptr "
         .word => "word ptr "
@@ -124,7 +124,7 @@ private writePrefixes = fun Tag: Symbol, ix: inst/Instruction -> () with [/io/Ou
     when ix.prefixes band bits/PFX_REP != 0. /io/write Tag "rep "
     when ix.prefixes band bits/PFX_REPNE != 0. /io/write Tag "repne "
 
-private attSuffix = fun ix: inst/Instruction -> ptr 'Constant slice U8.
+private attSuffix = fun ix: inst/Instruction -> str 'Constant.
     ;; Emit AT&T width suffix on memory-only or ambiguous GP integer instructions.
     w = local U16 0
     i = local USize 0
@@ -172,7 +172,7 @@ public format = fun Tag: Symbol, ix: inst/Instruction -> () with [/io/Out Tag].
 
 ;;; Formats `ix` into a fixed caller-provided byte slice, returning the written byte count.
 public formatToSlice = fun
-    buf: ptr $R slice U8
+    buf: str $R
     ix: inst/Instruction
     opts: inst/FormatOptions
 -> USize with [/mem/ReadWrite R].

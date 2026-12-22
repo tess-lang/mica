@@ -279,7 +279,7 @@ public Reg = enum [/attr/backing U16] {
 
 public reg_count : USize = 258
 
-private reg_names : array 258 (ptr 'Constant slice U8) = [
+private reg_names : array _ str 'Constant = [
     "x0", "x1", "x2", "x3", "x4", "x5", "x6", "x7"
     "x8", "x9", "x10", "x11", "x12", "x13", "x14", "x15"
     "x16", "x17", "x18", "x19", "x20", "x21", "x22", "x23"
@@ -328,7 +328,7 @@ public Arrangement = enum [/attr/backing U8] {
 }
 
 ;;; Returns the ARM UAL suffix for an `Arrangement` (e.g. `"4s"`, `"16b"`).
-public arrangementName = fun a: Arrangement -> ptr 'Constant slice U8.
+public arrangementName = fun a: Arrangement -> str 'Constant.
     match a.
         .none => ""
         .b8 => "8b"
@@ -352,7 +352,7 @@ public regToRaw = fun r: Reg -> U16.
     U16 r
 
 ;;; Returns the canonical ARM UAL register name (e.g. `"x0"`, `"sp"`, `"d15"`, `"v0"`).
-public regName = fun r: Reg -> ptr 'Constant slice U8.
+public regName = fun r: Reg -> str 'Constant.
     idx = USize (U16 r)
     if idx < reg_count. reg_names[idx] else "invalid"
 
@@ -447,7 +447,7 @@ public SYS_CNTFRQ_EL0 : U16 = 0xDF00
 public SYS_CNTVCT_EL0 : U16 = 0xDF02
 
 ;;; Returns the canonical lowercase ARM UAL name for common system registers, or `null` for raw `S<op0>_...` formatting.
-public sysRegKnownName = fun sr: U16 -> opt ptr 'Constant slice U8.
+public sysRegKnownName = fun sr: U16 -> opt str 'Constant.
     if sr == SYS_NZCV. "nzcv"
     else if sr == SYS_FPCR. "fpcr"
     else if sr == SYS_FPSR. "fpsr"

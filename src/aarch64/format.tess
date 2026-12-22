@@ -48,7 +48,7 @@ private writeVecReg = fun Tag: Symbol, r: reg/Reg, arr: reg/Arrangement -> () wi
     /io/writeByte Tag '.'
     /io/write Tag (reg/arrangementName arr)
 
-private elemSuffix = fun arr: reg/Arrangement -> ptr 'Constant slice U8.
+private elemSuffix = fun arr: reg/Arrangement -> str 'Constant.
     match arr.
         .b8 | .b16 => "b"
         .h4 | .h8 => "h"
@@ -104,7 +104,7 @@ private accessScaleShift = fun ix: inst/Instruction -> U8.
             else 4
         _ => if reg/regIsGp64 ix.rd. 3 else 2
 
-private lseStoreAliasName = fun op: inst/Op -> opt ptr 'Constant slice U8.
+private lseStoreAliasName = fun op: inst/Op -> opt str 'Constant.
     match op.
         .ldadd => "stadd"
         .ldaddl => "staddl"
@@ -223,7 +223,7 @@ public formatWith = fun Tag: Symbol, ix: inst/Instruction, opts: inst/FormatOpti
             ix.op == .madd or ix.op == .msub or ix.op == .smaddl or ix.op == .umaddl
             reg/regIsZero ix.ra
         .
-            mn : ptr 'Constant slice U8 = match ix.op.
+            mn : str 'Constant = match ix.op.
                 .madd => "mul "
                 .msub => "mneg "
                 .smaddl => "smull "
@@ -775,7 +775,7 @@ public format = fun Tag: Symbol, ix: inst/Instruction -> () with [/io/Out Tag].
 
 ;;; Formats `ix` into a fixed caller-provided byte slice, returning the written byte count.
 public formatToSlice = fun
-    buf: ptr $R slice U8
+    buf: str $R
     ix: inst/Instruction
     opts: inst/FormatOptions
 -> USize with [/mem/ReadWrite R].

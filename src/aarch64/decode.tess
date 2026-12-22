@@ -810,7 +810,7 @@ public decode = fun word: U32 -> /ctrl/Result inst/DecodeError inst/Instruction.
     .error .unknown_opcode
 
 ;;; Decodes a single 4-byte little-endian AArch64 instruction from `bytes[0 ..< 4]`.
-public decodeBytes = fun bytes: ptr $R slice U8 -> /ctrl/Result inst/DecodeError inst/Instruction
+public decodeBytes = fun bytes: str $R -> /ctrl/Result inst/DecodeError inst/Instruction
     with [/mem/Read R].
         when bytes.len < 4. return .error .truncated
         decode (/bits/readLeU32 bytes 0)
@@ -818,11 +818,11 @@ public decodeBytes = fun bytes: ptr $R slice U8 -> /ctrl/Result inst/DecodeError
 ;;; Stateful streaming AArch64 disassembler over a byte slice.
 public Disassembler = fun R: Region -> Type.
     newtype struct {
-        .bytes: ptr R slice U8
+        .bytes: str R
         .pos: USize = 0
         .base_pc: U64 = 0
     } with
-        public init = fun bytes: ptr R slice U8, base_pc: U64 -> Self.
+        public init = fun bytes: str R, base_pc: U64 -> Self.
             Self{ .bytes = bytes, .pos = 0, .base_pc = base_pc }
 
         public offset = fun self: ptr $Rs Self -> USize with [/mem/Read Rs].
@@ -848,5 +848,5 @@ public Disassembler = fun R: Region -> Type.
                     .error e => .error e
 
 ;;; Convenience constructor inferring the input slice region `R`.
-public disassembler = fun bytes: ptr $R slice U8, base_pc: U64 -> Disassembler R.
+public disassembler = fun bytes: str $R, base_pc: U64 -> Disassembler R.
     (Disassembler R).init bytes base_pc
