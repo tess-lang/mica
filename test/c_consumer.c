@@ -9,7 +9,7 @@
 #include "mica_a64.h"
 
 static int check_x86_64(void) {
-    if (strcmp(mx64_version(), "0.6.0") != 0) return 1;
+    if (strcmp(mx64_version(), "0.7.0") != 0) return 1;
     uint64_t sz = mx64_inst_size();
     uint64_t al = mx64_inst_align();
     if (sz == 0 || sz > 256 || al == 0) return 2;
@@ -66,7 +66,7 @@ static int check_x86_64(void) {
 }
 
 static int check_aarch64(void) {
-    if (strcmp(ma64_version(), "0.6.0") != 0) return 21;
+    if (strcmp(ma64_version(), "0.7.0") != 0) return 21;
     uint64_t sz = ma64_inst_size();
     uint64_t al = ma64_inst_align();
     if (sz == 0 || sz > 256 || al == 0) return 22;
