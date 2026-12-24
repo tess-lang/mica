@@ -334,7 +334,7 @@ public fromU32 = fun T: Type, w: U32 -> T.
 ;;; Sign-extends an `n`-bit unsigned bit pattern (`1 <= n <= 32`) into `I64`.
 public signExtend = fun v: U64, bits: U8 -> I64.
     shift = 64 - bits
-    /instr/castWrap I64 ((/instr/castWrap I64 (v bshl shift)) bshr shift)
+    (/instr/castWrap I64 (v bshl shift)) bshr shift
 
 ;;; Encoded ARMv8 logical bitmask immediate fields (`N:1`, `immr:6`, `imms:6`).
 public BitmaskImm = struct {
@@ -355,7 +355,7 @@ public decodeBitmaskImm = fun n: U8, immr: U8, imms: U8, is_64: Bool -> opt U64.
     when not is_64 and n != 0. return null
     combined = ((n band 1) bshl 6) bor (bnot imms band 0x3F)
     when combined == 0. return null
-    len : U8 = 7 - /instr/castWrap U8 (/bits/clz (U8 combined))
+    len : U8 = 7 - /bits/clz (U8 combined)
     when len < 1. return null
     esize : U8 = U8 1 bshl len
     levels : U8 = esize - 1

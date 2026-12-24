@@ -17,9 +17,6 @@ private readLe64 = fun bytes: str $R, off: USize -> U64 with [/mem/Read R].
 private signExtend8 = fun b: U8 -> I64.
     I64 (/instr/castWrap I8 b)
 
-private signExtend16 = fun v: U16 -> I64.
-    I64 (/instr/castWrap I16 v)
-
 private signExtend32 = fun v: U32 -> I64.
     I64 (/instr/castWrap I32 v)
 
@@ -278,7 +275,7 @@ private matchCandidate = fun
             when rex_w. return false
             when d.mand == .none and has_66. return false
         .w1 => do
-            when not rex_w. return false
+            unless rex_w. return false
         _ => ()
 
     when tbl/descHasModRm d.
@@ -445,7 +442,7 @@ public decode = fun bytes: str $R -> /ctrl/Result inst/DecodeError inst/DecodeRe
 
         idx = found_idx orelse do
             ;; If a valid opcode family was only missing its ModRM byte at EOF, report `.truncated`.
-            when not has_mrm.
+            unless has_mrm.
                 tj = local USize 0
                 while tj < tn.
                     dj = tbl/encodings[tj]

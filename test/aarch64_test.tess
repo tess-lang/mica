@@ -160,7 +160,7 @@ test aarch64_golden_core_and_aliases = fun -> () with [/ctrl/Err].
 test aarch64_disassembler_stream = fun -> () with [/ctrl/Err].
     ;; Prologue + add + epilogue (4 instructions = 16 bytes LE)
     buf = local [U8 0] ** 16
-    words = local [U32 0xA9BF7BFD, 0x910003FD, 0x8B010000, 0xD65F03C0]
+    words = [U32 0xA9BF7BFD, 0x910003FD, 0x8B010000, 0xD65F03C0]
     i = local USize 0
     while i < 4.
         /bits/writeLeU32 buf[0 ..< 16] (i * 4) words[i]

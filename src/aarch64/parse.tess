@@ -41,7 +41,6 @@ public AssembleResult = fun R: Region -> Type.
     } with
         deinit = fun self: ptr $R2 Self -> () with [
             /mem/ReadWrite R2
-            /mem/ReadWrite R
             /mem/Alloc R
         ].
             self.bytes.deinit ()

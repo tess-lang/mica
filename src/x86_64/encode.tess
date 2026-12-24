@@ -366,7 +366,7 @@ private encodeWithDesc = fun
             imm0_idx <- 2
 
     ;; Collect REX / VEX bits, segment override, address size override, and high-8 checks.
-    rex_w = local d.size == .w1 or (op_w == 64 and (d.size == .scalable or d.size == .scale_32_64))
+    rex_w = d.size == .w1 or (op_w == 64 and (d.size == .scalable or d.size == .scale_32_64))
     rex_r = local false
     rex_x = local false
     rex_b = local false

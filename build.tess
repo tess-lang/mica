@@ -2,7 +2,7 @@
 ;;;
 ;;; Usage:
 ;;;   tess build --list-steps
-;;;   tess build [libs|libmica_x64|libmica_a64|test|test-native|test-wasm|test-diff|test-c|check|fmt-check]
+;;;   tess build [libs|libmica_x64|libmica_a64|test|test-native|test-wasm|test-diff|test-c|check|fmt-check|lint]
 
 private OwnedStr = fun R: Region -> Type. /mem/ArrayList R U8
 
@@ -360,6 +360,16 @@ private runFmtCheck = fun ctx: ptr $R (/build/BuildCtx R) -> () with (/build/Nat
     cmd.setCwd (ctx.rootDir ())
     ctx.runChecked @cmd "ISA formatting check failed"
 
+private runLint = fun ctx: ptr $R (/build/BuildCtx R) -> () with (/build/NativeBuildEffects R).
+    ctx.log "Running Tess lint checks across mica/"
+    cmd = local ctx.tessCmd ()
+    defer cmd.deinit ()
+    cmd.arg "lint"
+    cmd.arg "-Werror"
+    ctx.addStdlibFlag @cmd
+    cmd.setCwd (ctx.rootDir ())
+    ctx.runChecked @cmd "ISA lint check failed"
+
 public build = fun b: ptr $R (/build/Builder R) -> () with (/build/NativeBuildEffects R).
     s_x86 = b.addNamedTask "libmica_x64" "Build libmica_x64 static/shared library and mica_x64.h" buildLibX86_64
     s_arm = b.addNamedTask "libmica_a64" "Build libmica_a64 static/shared library and mica_a64.h" buildLibAArch64
@@ -375,12 +385,14 @@ public build = fun b: ptr $R (/build/Builder R) -> () with (/build/NativeBuildEf
 
     s_check = b.addNamedTask "check" "Typecheck and lower mica/src/lib.tess (native & wasm32)" runCheck
     s_fmt = b.addNamedTask "fmt-check" "Verify canonical Tess formatting across mica/" runFmtCheck
+    s_lint = b.addNamedTask "lint" "Verify zero Tess lint warnings across mica/" runLint
 
-    s_test = b.step "test" "Run full ISA verification suite (libs, native, wasm32, diff oracle, C11, fmt)"
+    s_test = b.step "test" "Run full ISA verification suite (libs, native, wasm32, diff oracle, C11, fmt, lint)"
     b.dependOn s_test s_native
     b.dependOn s_test s_wasm
     b.dependOn s_test s_diff
     b.dependOn s_test s_c
     b.dependOn s_test s_fmt
+    b.dependOn s_test s_lint
 
     _ = b.aliasStep "default" "Default step (runs full ISA verification suite)" s_test

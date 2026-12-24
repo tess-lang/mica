@@ -339,7 +339,7 @@ private encodeWithSpec = fun s: tbl/EncodingSpec, ix: inst/Instruction -> /ctrl/
             when ix.imm < 0 or ix.imm % scale != 0. return .error .misaligned_offset
             imm12 = ix.imm / scale
             when imm12 > 0xFFF. return .error .immediate_out_of_range
-            sz_shift : U32 = if is_fp. size_bits bshl 30 else size_bits bshl 30
+            sz_shift : U32 = size_bits bshl 30
             .okay (base bor sz_shift bor extra_opc bor ((/instr/castWrap U32 imm12 band 0xFFF) bshl 10) bor (rn bshl 5) bor rd)
 
         .ldst_imm9 => do

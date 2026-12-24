@@ -1,7 +1,6 @@
 ;;; Structured `x86_64` instruction representation, operands, errors, and formatting options.
 
 reg = ~/x86_64/reg
-bits = ~/x86_64/bits
 
 ;;; Mnemonic tag identifying every supported `x86_64` instruction.
 public Tag = enum [/attr/backing U16] {

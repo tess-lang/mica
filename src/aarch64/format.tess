@@ -23,10 +23,6 @@ private writeImmHex = fun Tag: Symbol, v: U64, opts: inst/FormatOptions -> () wi
     /io/writeByte Tag '#'
     writeHexU64 Tag v opts
 
-private writeImmDec = fun Tag: Symbol, v: I64 -> () with [/io/Out Tag].
-    /io/writeByte Tag '#'
-    /io/writeInt Tag v
-
 private writePcRelTarget = fun Tag: Symbol, off: I64, opts: inst/FormatOptions -> () with [/io/Out Tag].
     if opts.pc is val pc.
         target = /instr/addWrap U64 pc (/instr/castWrap U64 off)

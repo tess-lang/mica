@@ -11,7 +11,7 @@ private relOp = fun r: I32 -> x86/Operand. x86/Operand{ .rel = r }
 private memOp = fun m: x86/Mem -> x86/Operand. x86/Operand{ .mem = m }
 
 private hasTool = fun R: Region, prog: str 'Constant -> Bool
-    with [/mem/ReadWrite R, /mem/Alloc R, /process/Process R, /host/Interop, /ctrl/Err].
+    with [/mem/ReadWrite R, /mem/Alloc R, /host/Interop, /ctrl/Err].
         cmd = local (/process/Command R).init "which"
         defer cmd.deinit ()
         cmd.arg prog
@@ -401,7 +401,6 @@ private verifyX86Reverse = fun R: Region, tmp_dir: str $Rt -> ()
         /mem/Alloc R
         /fs/FsRead R
         /fs/FsWrite R
-        /process/Process R
         /host/Interop
         /ctrl/Err
     ].
@@ -466,9 +465,7 @@ private verifyA64Forward = fun R: Region, tmp_dir: str $Rt -> ()
         /mem/Read Rt
         /mem/ReadWrite R
         /mem/Alloc R
-        /fs/FsRead R
         /fs/FsWrite R
-        /process/Process R
         /host/Interop
         /ctrl/Err
     ].
@@ -737,7 +734,6 @@ private verifyA64Reverse = fun R: Region, tmp_dir: str $Rt -> ()
         /mem/Alloc R
         /fs/FsRead R
         /fs/FsWrite R
-        /process/Process R
         /host/Interop
         /ctrl/Err
     ].

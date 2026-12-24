@@ -117,7 +117,7 @@ private writeOperandAtt = fun Tag: Symbol, op: inst/Operand, opts: inst/FormatOp
         .imm v => do
             /io/writeByte Tag '$'
             writeSignedHex Tag v opts
-        .rel r => writeOperandIntel Tag op opts
+        .rel _r => writeOperandIntel Tag op opts
 
 private writePrefixes = fun Tag: Symbol, ix: inst/Instruction -> () with [/io/Out Tag].
     when ix.prefixes band bits/PFX_LOCK != 0. /io/write Tag "lock "

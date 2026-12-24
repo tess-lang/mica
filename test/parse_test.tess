@@ -18,7 +18,7 @@ private withHeap = fun body: fun -> () with [
         fl.run body
 
 test x64_parse_format_roundtrip = fun -> () with [/ctrl/Err].
-    samples = local [
+    samples = [
         x64/Instruction.binary .mov (.reg .rax) (.reg .rdi)
         x64/Instruction.binary .lea (.reg .rcx) (.mem (x64/Mem.baseDisp .none .rsp 8))
         x64/Instruction.binary .mov (.mem (x64/Mem.baseDisp .qword .rdi 56)) (.reg .rax)
@@ -79,7 +79,7 @@ test x64_assemble_block_runtime_stubs_and_labels = fun -> () with [
         t/expect. res3.bytes.len () > 16
 
 test a64_parse_format_roundtrip = fun -> () with [/ctrl/Err].
-    samples = local [
+    samples = [
         a64/Instruction{ .op = .stp, .rd = .x19, .rm = .x20, .rn = .x0, .imm = 0, .addr_mode = .signed_off }
         a64/Instruction{ .op = .stp, .rd = .x29, .rm = .x30, .rn = .x0, .imm = 80, .addr_mode = .signed_off }
         a64/Instruction{ .op = .stp_fp, .rd = .d8, .rm = .d9, .rn = .x0, .imm = 104, .addr_mode = .signed_off }
