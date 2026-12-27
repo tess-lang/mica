@@ -376,7 +376,7 @@ public mx64_inst_add_mem = external "c"/"mx64_inst_add_mem"
         p.op_count <- p.op_count + 1
         true
 
-private lib_version = "0.7.0"
+private lib_version = "0.8.0"
 
 private sliceFromCIn = fun p: opt ptr 'CIn buffer U8, len: USize -> str 'CIn.
     if p is val ptr_v, len > 0.

@@ -338,7 +338,7 @@ public ma64_decode_bitmask_imm = external "c"/"ma64_decode_bitmask_imm"
         p.* <- v
         true
 
-private lib_version = "0.7.0"
+private lib_version = "0.8.0"
 
 private sliceFromCIn = fun p: opt ptr 'CIn buffer U8, len: USize -> str 'CIn.
     if p is val ptr_v, len > 0.
