@@ -4,6 +4,33 @@
 ;;;   tess build --list-steps
 ;;;   tess build [libs|libmica_x64|libmica_a64|test|test-native|test-wasm|test-diff|test-c|check|fmt-check|lint]
 
+public build = fun b: ptr $R (/build/Builder R) -> () with (/build/NativeBuildEffects R).
+    s_x86 = b.addNamedTask "libmica_x64" "Build libmica_x64 static/shared library and mica_x64.h" buildLibX86_64
+    s_arm = b.addNamedTask "libmica_a64" "Build libmica_a64 static/shared library and mica_a64.h" buildLibAArch64
+    s_libs = b.step "libs" "Build both libmica_x64 and libmica_a64 static/shared libraries and headers"
+    b.dependOn s_libs s_x86
+    b.dependOn s_libs s_arm
+
+    s_native = b.addNamedTask "test-native" "Run x86_64 & aarch64 unit and property tests on native" testNative
+    s_wasm = b.addNamedTask "test-wasm" "Run x86_64 & aarch64 unit and property tests on wasm32" testWasm
+    s_diff = b.addNamedTask "test-diff" "Run differential checks against objdump / as / llvm-mc" testDiff
+    s_c = b.addNamedTask "test-c" "Build and run C11 consumer tests against libmica_x64 and libmica_a64" testC
+    b.dependOn s_c s_libs
+
+    _ = b.addNamedTask "check" "Typecheck and lower mica/src/lib.tess (native & wasm32)" runCheck
+    s_fmt = b.addNamedTask "fmt-check" "Verify canonical Tess formatting across mica/" runFmtCheck
+    s_lint = b.addNamedTask "lint" "Verify zero Tess lint warnings across mica/" runLint
+
+    s_test = b.step "test" "Run full ISA verification suite (libs, native, wasm32, diff oracle, C11, fmt, lint)"
+    b.dependOn s_test s_native
+    b.dependOn s_test s_wasm
+    b.dependOn s_test s_diff
+    b.dependOn s_test s_c
+    b.dependOn s_test s_fmt
+    b.dependOn s_test s_lint
+
+    _ = b.aliasStep "default" "Default step (runs full ISA verification suite)" s_test
+
 private OwnedStr = fun R: Region -> Type. /mem/ArrayList R U8
 
 private buildOneLib = fun
@@ -19,18 +46,22 @@ private buildOneLib = fun
 
     lib_dir = local ctx.outPath "lib"
     defer lib_dir.deinit ()
+
     inc_dir = local ctx.outPath "include"
     defer inc_dir.deinit ()
+
     /fs/mkdir R (lib_dir.slice ())
     /fs/mkdir R (inc_dir.slice ())
 
     man_p = local ctx.path "package.tess"
     defer man_p.deinit ()
+
     entry_p = local ctx.path entry_rel
     defer entry_p.deinit ()
 
     static_name = local (OwnedStr R).empty
     defer static_name.deinit ()
+
     if is_win.
         static_name.appendSlice "lib/"
         static_name.appendSlice lib_stem
@@ -45,6 +76,7 @@ private buildOneLib = fun
 
     hdr_rel = local (OwnedStr R).empty
     defer hdr_rel.deinit ()
+
     hdr_rel.appendSlice "include/"
     hdr_rel.appendSlice hdr_name
     hdr_out = local ctx.outPath (hdr_rel.slice ())
@@ -52,11 +84,13 @@ private buildOneLib = fun
 
     hdr_flag = local (OwnedStr R).empty
     defer hdr_flag.deinit ()
+
     hdr_flag.appendSlice "--emit-header="
     hdr_flag.appendSlice (hdr_out.slice ())
 
     msg_a = local (OwnedStr R).empty
     defer msg_a.deinit ()
+
     msg_a.appendSlice "Building static library + header: "
     msg_a.appendSlice (static_name.slice ())
     msg_a.appendSlice " + "
@@ -65,6 +99,7 @@ private buildOneLib = fun
 
     cs = local ctx.tessCmd ()
     defer cs.deinit ()
+
     cs.arg "build"
     cs.arg "--no-build-script"
     cs.arg "--target=native"
@@ -84,6 +119,7 @@ private buildOneLib = fun
     unless is_win.
         shared_name = local (OwnedStr R).empty
         defer shared_name.deinit ()
+
         shared_name.appendSlice "lib/lib"
         shared_name.appendSlice lib_stem
         shared_name.appendSlice (if is_mac. ".dylib" else ".so")
@@ -92,12 +128,14 @@ private buildOneLib = fun
 
         msg_so = local (OwnedStr R).empty
         defer msg_so.deinit ()
+
         msg_so.appendSlice "Building shared library: "
         msg_so.appendSlice (shared_name.slice ())
         ctx.log (msg_so.slice ())
 
         cd = local ctx.tessCmd ()
         defer cd.deinit ()
+
         cd.arg "build"
         cd.arg "--no-build-script"
         cd.arg "--target=native"
@@ -125,15 +163,19 @@ private runTestTarget = fun
 -> () with [/mem/Read Rt, ...(/build/NativeBuildEffects R)].
     man_p = local ctx.path "package.tess"
     defer man_p.deinit ()
+
     x86_t = local ctx.path "test/x86_64_test.tess"
     defer x86_t.deinit ()
+
     arm_t = local ctx.path "test/aarch64_test.tess"
     defer arm_t.deinit ()
+
     parse_t = local ctx.path "test/parse_test.tess"
     defer parse_t.deinit ()
 
     cmd = local ctx.tessCmd ()
     defer cmd.deinit ()
+
     cmd.arg "test"
     cmd.arg "--target"
     cmd.arg target
@@ -158,12 +200,16 @@ private testDiff = fun ctx: ptr $R (/build/BuildCtx R) -> () with (/build/Native
     ctx.log "Building and running differential verification oracle (objdump / as / llvm-mc)"
     man_p = local ctx.path "package.tess"
     defer man_p.deinit ()
+
     drv_src = local ctx.path "test/diff_oracle.tess"
     defer drv_src.deinit ()
+
     bin_dir = local ctx.outPath "bin"
     defer bin_dir.deinit ()
+
     tmp_dir = local ctx.outPath "tmp/diff_oracle"
     defer tmp_dir.deinit ()
+
     /fs/mkdir R (bin_dir.slice ())
     /fs/mkdir R (tmp_dir.slice ())
 
@@ -173,6 +219,7 @@ private testDiff = fun ctx: ptr $R (/build/BuildCtx R) -> () with (/build/Native
 
     cb = local ctx.tessCmd ()
     defer cb.deinit ()
+
     cb.arg "build"
     cb.arg "--no-build-script"
     cb.arg "--target=native"
@@ -189,6 +236,7 @@ private testDiff = fun ctx: ptr $R (/build/BuildCtx R) -> () with (/build/Native
 
     cr = local (/process/Command R).init (drv_bin.slice ())
     defer cr.deinit ()
+
     cr.arg (tmp_dir.slice ())
     cr.setCwd (ctx.rootDir ())
     ctx.runChecked @cr "differential verification oracle failed"
@@ -200,8 +248,10 @@ private checkHeaderClean = fun
 -> () with [/mem/Read Rp, /mem/Read Rq, ...(/build/NativeBuildEffects R)].
     data = /fs/readFile R hdr_path
     defer when data.len > 0. /mem/free data
+
     when /str/contains data "tess_t".
         /ctrl/fail 'HeaderHygiene "generated C header leaked internal tess_t typedef"
+
     unless /str/contains data required_pfx.
         /ctrl/fail 'HeaderHygiene "generated C header missing expected public API symbols"
 
@@ -214,23 +264,30 @@ private testC = fun ctx: ptr $R (/build/BuildCtx R) -> () with (/build/NativeBui
 
     inc_dir = local ctx.outPath "include"
     defer inc_dir.deinit ()
+
     lib_dir = local ctx.outPath "lib"
     defer lib_dir.deinit ()
+
     bin_dir = local ctx.outPath "bin"
     defer bin_dir.deinit ()
+
     /fs/mkdir R (bin_dir.slice ())
 
     x86_h = local ctx.outPath "include/mica_x64.h"
     defer x86_h.deinit ()
+
     arm_h = local ctx.outPath "include/mica_a64.h"
     defer arm_h.deinit ()
+
     checkHeaderClean ctx (x86_h.slice ()) "mx64_decode"
     checkHeaderClean ctx (arm_h.slice ()) "ma64_decode"
 
     c_src = local ctx.path "test/c_consumer.c"
     defer c_src.deinit ()
+
     x86_a = local ctx.outPath (if is_win. "lib/mica_x64.lib" else "lib/libmica_x64.a")
     defer x86_a.deinit ()
+
     arm_a = local ctx.outPath (if is_win. "lib/mica_a64.lib" else "lib/libmica_a64.a")
     defer arm_a.deinit ()
 
@@ -239,42 +296,53 @@ private testC = fun ctx: ptr $R (/build/BuildCtx R) -> () with (/build/NativeBui
 
     cc1 = local (/process/Command R).init cc_bin
     defer cc1.deinit ()
+
     cc1.arg "-std=c11"
     cc1.arg "-Wall"
     cc1.arg "-Wextra"
     cc1.arg "-Werror"
     cc1.arg "-Wpedantic"
+
     when not is_win and not is_mac. cc1.arg "-no-pie"
+
     cc1.arg "-I"
     cc1.arg (inc_dir.slice ())
     cc1.arg (c_src.slice ())
     cc1.arg (x86_a.slice ())
     cc1.arg (arm_a.slice ())
+
     unless is_win.
         cc1.arg "-lm"
         cc1.arg "-lpthread"
+
     cc1.arg "-o"
     cc1.arg (exe_static.slice ())
     ctx.runChecked @cc1 "failed to compile/link static C11 consumer"
 
     r1 = local (/process/Command R).init (exe_static.slice ())
     defer r1.deinit ()
+
     ctx.runChecked @r1 "static C11 consumer failed"
 
     unless is_win.
         x86_so = local ctx.outPath (if is_mac. "lib/libmica_x64.dylib" else "lib/libmica_x64.so")
         defer x86_so.deinit ()
+
         arm_so = local ctx.outPath (if is_mac. "lib/libmica_a64.dylib" else "lib/libmica_a64.so")
         defer arm_so.deinit ()
+
         exe_shared = local ctx.outPath "bin/c_consumer_shared"
         defer exe_shared.deinit ()
+
         rpath = local (OwnedStr R).empty
         defer rpath.deinit ()
+
         rpath.appendSlice "-Wl,-rpath,"
         rpath.appendSlice (lib_dir.slice ())
 
         cc2 = local (/process/Command R).init cc_bin
         defer cc2.deinit ()
+
         cc2.arg "-std=c11"
         cc2.arg "-Wall"
         cc2.arg "-Wextra"
@@ -294,20 +362,25 @@ private testC = fun ctx: ptr $R (/build/BuildCtx R) -> () with (/build/NativeBui
 
         r2 = local (/process/Command R).init (exe_shared.slice ())
         defer r2.deinit ()
+
         ctx.runChecked @r2 "shared C11 consumer failed"
 
     cxx_bin : opt str 'Constant = if ctx.hasTool "c++". "c++"
         else if ctx.hasTool "g++". "g++"
         else if ctx.hasTool "clang++". "clang++"
         else null
+
     when cxx_bin is val cxx.
         cpp_chk = local ctx.outPath "bin/cpp_header_chk.cpp"
         defer cpp_chk.deinit ()
+
         cpp_obj = local ctx.outPath "bin/cpp_header_chk.o"
         defer cpp_obj.deinit ()
+
         /fs/writeBytes R (cpp_chk.slice ()) "#include \"mica_x64.h\"\n#include \"mica_a64.h\"\nstatic_assert(sizeof(Mx64Reg) == 1, \"Mx64Reg width\");\nstatic_assert(sizeof(Ma64Op) == 2, \"Ma64Op width\");\nconst char* chk_mica(const Mx64Inst* x, const Ma64Inst* a) {\n    return x ? mx64_tag_name(mx64_inst_tag(x)) : ma64_op_name(ma64_inst_op(a));\n}\n"
         ccx = local (/process/Command R).init cxx
         defer ccx.deinit ()
+
         ccx.arg "-std=c++17"
         ccx.arg "-Wall"
         ccx.arg "-Wextra"
@@ -326,11 +399,13 @@ private checkTarget = fun
 -> () with [/mem/Read Rt, ...(/build/NativeBuildEffects R)].
     man_p = local ctx.path "package.tess"
     defer man_p.deinit ()
+
     entry_p = local ctx.path "src/lib.tess"
     defer entry_p.deinit ()
 
     cmd = local ctx.tessCmd ()
     defer cmd.deinit ()
+
     cmd.arg "check"
     cmd.arg "--target"
     cmd.arg target
@@ -349,6 +424,7 @@ private runFmtCheck = fun ctx: ptr $R (/build/BuildCtx R) -> () with (/build/Nat
     ctx.log "Checking Tess formatting across mica/"
     cmd = local ctx.tessCmd ()
     defer cmd.deinit ()
+
     cmd.arg "fmt"
     cmd.arg "--check"
     cmd.arg "src"
@@ -364,35 +440,9 @@ private runLint = fun ctx: ptr $R (/build/BuildCtx R) -> () with (/build/NativeB
     ctx.log "Running Tess lint checks across mica/"
     cmd = local ctx.tessCmd ()
     defer cmd.deinit ()
+
     cmd.arg "lint"
     cmd.arg "-Werror"
     ctx.addStdlibFlag @cmd
     cmd.setCwd (ctx.rootDir ())
     ctx.runChecked @cmd "ISA lint check failed"
-
-public build = fun b: ptr $R (/build/Builder R) -> () with (/build/NativeBuildEffects R).
-    s_x86 = b.addNamedTask "libmica_x64" "Build libmica_x64 static/shared library and mica_x64.h" buildLibX86_64
-    s_arm = b.addNamedTask "libmica_a64" "Build libmica_a64 static/shared library and mica_a64.h" buildLibAArch64
-    s_libs = b.step "libs" "Build both libmica_x64 and libmica_a64 static/shared libraries and headers"
-    b.dependOn s_libs s_x86
-    b.dependOn s_libs s_arm
-
-    s_native = b.addNamedTask "test-native" "Run x86_64 & aarch64 unit and property tests on native" testNative
-    s_wasm = b.addNamedTask "test-wasm" "Run x86_64 & aarch64 unit and property tests on wasm32" testWasm
-    s_diff = b.addNamedTask "test-diff" "Run differential checks against objdump / as / llvm-mc" testDiff
-    s_c = b.addNamedTask "test-c" "Build and run C11 consumer tests against libmica_x64 and libmica_a64" testC
-    b.dependOn s_c s_libs
-
-    _ = b.addNamedTask "check" "Typecheck and lower mica/src/lib.tess (native & wasm32)" runCheck
-    s_fmt = b.addNamedTask "fmt-check" "Verify canonical Tess formatting across mica/" runFmtCheck
-    s_lint = b.addNamedTask "lint" "Verify zero Tess lint warnings across mica/" runLint
-
-    s_test = b.step "test" "Run full ISA verification suite (libs, native, wasm32, diff oracle, C11, fmt, lint)"
-    b.dependOn s_test s_native
-    b.dependOn s_test s_wasm
-    b.dependOn s_test s_diff
-    b.dependOn s_test s_c
-    b.dependOn s_test s_fmt
-    b.dependOn s_test s_lint
-
-    _ = b.aliasStep "default" "Default step (runs full ISA verification suite)" s_test

@@ -1,7 +1,5 @@
 ;;; Single-source-of-truth AArch64 (ARMv8-A A64) encoding/decoding table and mnemonic names.
 
-inst = ~/aarch64/inst
-
 ;;; Instruction bit-layout format class shared by `encode` and `decode`.
 public FormatClass = enum [/attr/backing U8] {
     .fixed_word = 0
@@ -69,9 +67,6 @@ public EncodingSpec = struct {
     .aux: U8 = 0
 }
 
-private mk = fun op: inst/Op, mask: U32, bits: U32, class: FormatClass, aux: U8 -> EncodingSpec.
-    EncodingSpec{ .op = op, .mask = mask, .bits = bits, .class = class, .aux = aux }
-
 ;;; Base mnemonic names indexed by `Op` (`0..309`).
 public op_names : array _ str 'Constant = [
     ;; Data processing - Immediate (0..16)
@@ -127,6 +122,7 @@ public op_names : array _ str 'Constant = [
 ;;; Returns the canonical ARM UAL base mnemonic for `op`.
 public opName = fun op: inst/Op -> str 'Constant.
     idx = USize (U16 op)
+
     if idx < inst/op_count. op_names[idx] else "invalid"
 
 ;;; Auxiliary metadata flags for `FormatClass` dispatch:
@@ -538,3 +534,8 @@ public specCount = fun -> USize.
 ;;; Returns the `idx`-th `EncodingSpec`.
 public specAt = fun idx: USize -> EncodingSpec.
     specs[idx]
+
+private mk = fun op: inst/Op, mask: U32, bits: U32, class: FormatClass, aux: U8 -> EncodingSpec.
+    EncodingSpec{ .op = op, .mask = mask, .bits = bits, .class = class, .aux = aux }
+
+inst = ~/aarch64/inst

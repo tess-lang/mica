@@ -1,7 +1,5 @@
 ;;; Unit tests, golden vectors, and round-trip property tests for `~/x86_64`.
 
-x86 = ~/x86_64/mod
-
 private regOp = fun r: x86/Register -> x86/Operand.
     x86/Operand{ .reg = r }
 
@@ -17,8 +15,10 @@ private memOp = fun m: x86/Mem -> x86/Operand.
 private expectRoundTrip = fun ix: x86/Instruction, expected_bytes: str $R -> ()
     with [/mem/Read R, /ctrl/Err].
         enc_res = x86/encode ix
+
         match enc_res.
             .error _ => /ctrl/fail 'X86Encode "encode failed unexpectedly"
+
             .okay eb => do
                 e = local eb
                 sl = e.slice ()
@@ -26,6 +26,7 @@ private expectRoundTrip = fun ix: x86/Instruction, expected_bytes: str $R -> ()
                 /testing/expect. /mem/eql sl expected_bytes
                 match x86/decode sl.
                     .error _ => /ctrl/fail 'X86Decode "decode failed on freshly encoded bytes"
+
                     .okay dr => do
                         /testing/expectEqual eb.len dr.len
                         /testing/expect. dr.inst == ix
@@ -41,6 +42,55 @@ private expectFormatAtt = fun ix: x86/Instruction, expected: str $R -> ()
         buf = local [U8 0] ** 128
         n = x86/formatToSlice buf[0 ..< 128] ix x86/FormatOptions{ .syntax = .att }
         /testing/expect. /str/eql buf[0 ..< n] expected
+
+private synthOp = fun spec: x86/table/OpSpec, op_w: U16, seed: U32 -> x86/Operand.
+    r_id = /instr/castWrap U8 (seed % 16)
+    r_alt = /instr/castWrap U8 ((seed + 5) % 16)
+    base_r = x86/reg/gpRegFromId 64 (r_alt) true orelse .rax
+
+    m_size = match spec.
+        .rm8 | .r32_m8 => x86/MemSize .byte
+        .rm16 | .m16 | .xmm_m16 | .r32_m16 => x86/MemSize .word
+        .rm32 | .m32 | .xmm_m32 => x86/MemSize .dword
+        .rm64 | .m64 | .xmm_m64 => x86/MemSize .qword
+        .m128 | .xmm_m128 => x86/MemSize .xmmword
+        .m_only => x86/MemSize .none
+        _ => x86/inst/memSizeFromBits op_w
+
+    use_mem = seed band 1 == 1
+    m = x86/Mem.baseDisp m_size base_r (if seed band 2 != 0. -16 else 32)
+
+    match spec.
+        .none => x86/Operand .none
+        .r8 => regOp (x86/reg/gpRegFromId 8 r_id true orelse .al)
+        .r16 => regOp (x86/reg/gpRegFromId 16 r_id true orelse .ax)
+        .r32 => regOp (x86/reg/gpRegFromId 32 r_id true orelse .eax)
+        .r64 => regOp (x86/reg/gpRegFromId 64 r_id true orelse .rax)
+        .r_v | .r_32_64 | .r_def64 => regOp (x86/reg/gpRegFromId op_w r_id true orelse .rax)
+        .rm8 => if use_mem. memOp m else regOp (x86/reg/gpRegFromId 8 r_id true orelse .al)
+        .rm16 => if use_mem. memOp m else regOp (x86/reg/gpRegFromId 16 r_id true orelse .ax)
+        .rm32 => if use_mem. memOp m else regOp (x86/reg/gpRegFromId 32 r_id true orelse .eax)
+        .rm64 => if use_mem. memOp m else regOp (x86/reg/gpRegFromId 64 r_id true orelse .rax)
+        .rm_v | .rm_32_64 | .rm_def64 => if use_mem. memOp m else regOp (x86/reg/gpRegFromId op_w r_id true orelse .rax)
+        .m_only | .m16 | .m32 | .m64 | .m128 | .m_v => memOp m
+        .r32_m8 | .r32_m16 => if use_mem. memOp m else regOp (x86/reg/gpRegFromId 32 r_id true orelse .eax)
+        .xmm | .xmm_reg => regOp (x86/reg/xmmRegFromId r_id orelse .xmm0)
+        .xmm_m16 | .xmm_m32 | .xmm_m64 | .xmm_m128 => if use_mem. memOp m else regOp (x86/reg/xmmRegFromId r_id orelse .xmm0)
+        .imm8 => immOp 0x5A
+        .imm8s => immOp -12
+        .imm16 => immOp 0x1234
+        .imm32 => immOp 0x12345678
+        .imm32s => immOp -0x12345
+        .imm_v => if op_w == 16. immOp 0x1234 else immOp 0x123456
+        .imm64 => immOp 0x11223344556677
+        .rel8 => relOp -24
+        .rel32 => relOp 0x102030
+        .fix_al => regOp .al
+        .fix_ax_v => regOp (x86/reg/gpRegFromId op_w 0 false orelse .rax)
+        .fix_cl => regOp .cl
+        .fix_imm1 => immOp 1
+
+x86 = ~/x86_64/mod
 
 test x86_64_mov_and_rex_encoding = fun -> () with [/ctrl/Err].
     ;; mov rbx, rax -> 48 89 c3
@@ -100,6 +150,7 @@ test x86_64_modrm_sib_and_rip_corner_cases = fun -> () with [/ctrl/Err].
 
     ;; High-8 register mixed with REX-requiring register must fail with `.high8_with_rex`
     bad = x86/Instruction.binary .mov (regOp .ah) (regOp .r8b)
+
     match x86/encode bad.
         .error e => /testing/expect. e == .high8_with_rex
         .okay _ => /ctrl/fail 'X86High8 "expected high8_with_rex error"
@@ -149,63 +200,22 @@ test x86_64_disassembler_stream = fun -> () with [/ctrl/Err].
     code = local [U8 0x55, 0x48, 0x89, 0xE5, 0x01, 0xF7, 0x89, 0xF8, 0x5D, 0xC3]
     dis = local x86/disassembler code[0 ..< 10] 0x401000
     count = local USize 0
+
     while dis.next () is val res.
         match res.
             .error _ => /ctrl/fail 'X86Stream "stream decode failed"
+
             .okay item => do
                 match x86/encode item.inst.
                     .error _ => /ctrl/fail 'X86Stream "stream re-encode failed"
+
                     .okay eb => do
                         e = local eb
                         /testing/expect. /mem/eql (e.slice ()) code[item.offset ..< item.offset + USize item.len]
                 count <- count + 1
+
     /testing/expectEqual (USize 6) count
     /testing/expectEqual (USize 0) (dis.remaining ())
-
-private synthOp = fun spec: x86/table/OpSpec, op_w: U16, seed: U32 -> x86/Operand.
-    r_id = /instr/castWrap U8 (seed % 16)
-    r_alt = /instr/castWrap U8 ((seed + 5) % 16)
-    base_r = x86/reg/gpRegFromId 64 (r_alt) true orelse .rax
-    m_size = match spec.
-        .rm8 | .r32_m8 => x86/MemSize .byte
-        .rm16 | .m16 | .xmm_m16 | .r32_m16 => x86/MemSize .word
-        .rm32 | .m32 | .xmm_m32 => x86/MemSize .dword
-        .rm64 | .m64 | .xmm_m64 => x86/MemSize .qword
-        .m128 | .xmm_m128 => x86/MemSize .xmmword
-        .m_only => x86/MemSize .none
-        _ => x86/inst/memSizeFromBits op_w
-    use_mem = seed band 1 == 1
-    m = x86/Mem.baseDisp m_size base_r (if seed band 2 != 0. -16 else 32)
-
-    match spec.
-        .none => x86/Operand .none
-        .r8 => regOp (x86/reg/gpRegFromId 8 r_id true orelse .al)
-        .r16 => regOp (x86/reg/gpRegFromId 16 r_id true orelse .ax)
-        .r32 => regOp (x86/reg/gpRegFromId 32 r_id true orelse .eax)
-        .r64 => regOp (x86/reg/gpRegFromId 64 r_id true orelse .rax)
-        .r_v | .r_32_64 | .r_def64 => regOp (x86/reg/gpRegFromId op_w r_id true orelse .rax)
-        .rm8 => if use_mem. memOp m else regOp (x86/reg/gpRegFromId 8 r_id true orelse .al)
-        .rm16 => if use_mem. memOp m else regOp (x86/reg/gpRegFromId 16 r_id true orelse .ax)
-        .rm32 => if use_mem. memOp m else regOp (x86/reg/gpRegFromId 32 r_id true orelse .eax)
-        .rm64 => if use_mem. memOp m else regOp (x86/reg/gpRegFromId 64 r_id true orelse .rax)
-        .rm_v | .rm_32_64 | .rm_def64 => if use_mem. memOp m else regOp (x86/reg/gpRegFromId op_w r_id true orelse .rax)
-        .m_only | .m16 | .m32 | .m64 | .m128 | .m_v => memOp m
-        .r32_m8 | .r32_m16 => if use_mem. memOp m else regOp (x86/reg/gpRegFromId 32 r_id true orelse .eax)
-        .xmm | .xmm_reg => regOp (x86/reg/xmmRegFromId r_id orelse .xmm0)
-        .xmm_m16 | .xmm_m32 | .xmm_m64 | .xmm_m128 => if use_mem. memOp m else regOp (x86/reg/xmmRegFromId r_id orelse .xmm0)
-        .imm8 => immOp 0x5A
-        .imm8s => immOp -12
-        .imm16 => immOp 0x1234
-        .imm32 => immOp 0x12345678
-        .imm32s => immOp -0x12345
-        .imm_v => if op_w == 16. immOp 0x1234 else immOp 0x123456
-        .imm64 => immOp 0x11223344556677
-        .rel8 => relOp -24
-        .rel32 => relOp 0x102030
-        .fix_al => regOp .al
-        .fix_ax_v => regOp (x86/reg/gpRegFromId op_w 0 false orelse .rax)
-        .fix_cl => regOp .cl
-        .fix_imm1 => immOp 1
 
 test x86_64_exhaustive_table_roundtrip = fun -> () with [/ctrl/Err].
     ;; Synthesize valid instructions for EVERY encoding descriptor in `table.encodings`
@@ -213,14 +223,18 @@ test x86_64_exhaustive_table_roundtrip = fun -> () with [/ctrl/Err].
     n = x86/table/encodingCount ()
     checked = local USize 0
     i = local USize 0
+
     while i < n.
         d = x86/table/encodingAt i
+
         when d.flags band x86/table/F_DECODE_ONLY == 0.
             w_count : USize = match d.size.
                 .scalable => 3
                 .scale_32_64 | .def64 => 2
                 _ => 1
+
             wi = local USize 0
+
             while wi < w_count.
                 op_w : U16 = match d.size.
                     .scalable => if wi == 0. 16 else if wi == 1. 32 else 64
@@ -230,32 +244,40 @@ test x86_64_exhaustive_table_roundtrip = fun -> () with [/ctrl/Err].
                     .w0 => 32
                     .w1 | .def64_only => 64
                     .fixed => 0
+
                 ;; Test both register and memory variants (seed parity 0 and 1).
                 si = local U32 0
+
                 while si < 2.
                     seed = /instr/castWrap U32 (i * 7 + wi * 3) + si
+
                     ;; Avoid id 0 for `.xchg_o` (which is `nop`).
                     s0 = if d.op_en == .xchg_o and seed % 16 == 0. seed + 2 else seed
+
                     ix = local x86/Instruction{
                         .tag = d.tag
                         .op_count = x86/table/descOpCount d
                     }
+
                     when ix.op_count >= 1. ix.ops[0] <- synthOp d.op0 op_w s0
                     when ix.op_count >= 2. ix.ops[1] <- synthOp d.op1 op_w (s0 + 1)
                     when ix.op_count >= 3. ix.ops[2] <- synthOp d.op2 op_w (s0 + 2)
 
                     match x86/encode ix.
                         .error _ => /ctrl/fail 'X86TableEncode "table descriptor failed to encode"
+
                         .okay eb => do
                             e1 = local eb
                             match x86/decode (e1.slice ()).
                                 .error _ => /ctrl/fail 'X86TableDecode "table descriptor failed to decode"
+
                                 .okay dr => do
                                     /testing/expectEqual e1.len dr.len
                                     /testing/expect. dr.inst.tag == ix.tag
                                     ;; Re-encoding the decoded instruction must yield identical bytes.
                                     match x86/encode dr.inst.
                                         .error _ => /ctrl/fail 'X86ReEncode "decoded instruction failed to re-encode"
+
                                         .okay eb2 => do
                                             e2 = local eb2
                                             /testing/expect. /mem/eql (e1.slice ()) (e2.slice ())
@@ -263,10 +285,14 @@ test x86_64_exhaustive_table_roundtrip = fun -> () with [/ctrl/Err].
                                     tbuf = local [U8 0] ** 128
                                     tn = x86/formatToSlice tbuf[0 ..< 128] dr.inst x86/FormatOptions{}
                                     /testing/expect. tn > 0
+
                     checked <- checked + 1
                     si <- si + 1
+
                 wi <- wi + 1
+
         i <- i + 1
+
     /testing/expect. checked > 800
 
 test x86_64_prng_fuzz_decode_roundtrip = fun -> () with [/ctrl/Err].
@@ -276,8 +302,10 @@ test x86_64_prng_fuzz_decode_roundtrip = fun -> () with [/ctrl/Err].
     buf = local [U8 0] ** 16
     decoded_ok = local USize 0
     iter = local USize 0
+
     while iter < 5000.
         k = local USize 0
+
         while k < 16.
             x = local st
             x <- x bxor (x bshl 13)
@@ -286,9 +314,12 @@ test x86_64_prng_fuzz_decode_roundtrip = fun -> () with [/ctrl/Err].
             st <- x
             buf[k] <- /instr/castWrap U8 x
             k <- k + 1
+
         len = 1 + (USize (buf[15] band 15))
+
         match x86/decode buf[0 ..< len].
             .error _ => ()
+
             .okay dr => do
                 /testing/expect. dr.len >= 1 and dr.len <= 15 and USize dr.len <= len
                 tbuf = local [U8 0] ** 128
@@ -297,13 +328,16 @@ test x86_64_prng_fuzz_decode_roundtrip = fun -> () with [/ctrl/Err].
                 ;; Re-encode and decode again (semantic fixpoint, skipping decode-only legacy aliases).
                 match x86/encode dr.inst.
                     .error _ => ()
+
                     .okay eb => do
                         e = local eb
                         match x86/decode (e.slice ()).
                             .error _ => /ctrl/fail 'X86Fuzz "re-encoded fuzz instruction failed to decode"
                             .okay dr2 => /testing/expect. dr2.inst == dr.inst
                 decoded_ok <- decoded_ok + 1
+
         iter <- iter + 1
+
     /testing/expect. decoded_ok > 100
 
 test tag_ranges_matches_encodings = fun -> () with [/ctrl/Err].
@@ -312,18 +346,23 @@ test tag_ranges_matches_encodings = fun -> () with [/ctrl/Err].
     lens = local [U16 0] ** 352
     n = tbl/encodingCount ()
     i = local USize 0
+
     while i < n.
         d = tbl/encodingAt i
         t = USize (U16 d.tag)
         /testing/expect. t < 352
+
         if lens[t] == 0.
             starts[t] <- /instr/castWrap U16 i
             lens[t] <- 1
         else
             /testing/expect. USize starts[t] + USize lens[t] == i
             lens[t] <- lens[t] + 1
+
         i <- i + 1
+
     ti = local USize 0
+
     while ti < 352.
         r = tbl/tag_ranges[ti]
         /testing/expect. r.start == starts[ti]

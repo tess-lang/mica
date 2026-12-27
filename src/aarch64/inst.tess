@@ -1,7 +1,5 @@
 ;;; Structured `aarch64` (ARMv8-A A64) instruction representation, enums, errors, and formatting options.
 
-reg = ~/aarch64/reg
-
 ;;; ARMv8-A 4-bit condition code (`0..15`).
 public Cond = enum [/attr/backing U8] {
     .eq = 0
@@ -21,11 +19,6 @@ public Cond = enum [/attr/backing U8] {
     .al = 14
     .nv = 15
 }
-
-private cond_names : array _ str 'Constant = [
-    "eq", "ne", "cs", "cc", "mi", "pl", "vs", "vc"
-    "hi", "ls", "ge", "lt", "gt", "le", "al", "nv"
-]
 
 ;;; Converts a raw 4-bit condition code (`0..15`) into `Cond`.
 public condFromU8 = fun v: U8 -> Cond.
@@ -66,10 +59,6 @@ public ExtendKind = enum [/attr/backing U8] {
     .sxtw = 6
     .sxtx = 7
 }
-
-private extend_names : array _ str 'Constant = [
-    "uxtb", "uxth", "uxtw", "uxtx", "sxtb", "sxth", "sxtw", "sxtx"
-]
 
 ;;; Converts a raw 3-bit extension code (`0..7`) into `ExtendKind`.
 public extendFromU8 = fun v: U8 -> ExtendKind.
@@ -509,31 +498,37 @@ public Instruction = newtype struct {
             Self{ .op = .add_imm, .rd = rd, .rn = rm, .imm = 0 }
         else
             zr : reg/Reg = if reg/regIsGp64 rd. .xzr else .wzr
+
             Self{ .op = .orr_reg, .rd = rd, .rn = zr, .rm = rm }
 
     ;;; Builds `cmp rn, #imm` (`subs xzr/wzr, rn, #imm`).
     public cmpImm = fun rn: reg/Reg, imm: I64 -> Self.
         zr : reg/Reg = if reg/regIsGp64 rn. .xzr else .wzr
+
         Self{ .op = .subs_imm, .rd = zr, .rn = rn, .imm = imm }
 
     ;;; Builds `cmp rn, rm` (`subs xzr/wzr, rn, rm`).
     public cmpReg = fun rn: reg/Reg, rm: reg/Reg -> Self.
         zr : reg/Reg = if reg/regIsGp64 rn. .xzr else .wzr
+
         Self{ .op = .subs_reg, .rd = zr, .rn = rn, .rm = rm }
 
     ;;; Builds `mul rd, rn, rm` (`madd rd, rn, rm, xzr/wzr`).
     public mul = fun rd: reg/Reg, rn: reg/Reg, rm: reg/Reg -> Self.
         zr : reg/Reg = if reg/regIsGp64 rd. .xzr else .wzr
+
         Self{ .op = .madd, .rd = rd, .rn = rn, .rm = rm, .ra = zr }
 
     ;;; Builds `cset rd, cond` (`csinc rd, xzr/wzr, xzr/wzr, invert(cond)`).
     public cset = fun rd: reg/Reg, cond: Cond -> Self.
         zr : reg/Reg = if reg/regIsGp64 rd. .xzr else .wzr
+
         Self{ .op = .csinc, .rd = rd, .rn = zr, .rm = zr, .cond = condInvert cond }
 
     ;;; Builds `lsl rd, rn, #shift` via canonical `ubfm`.
     public lslImm = fun rd: reg/Reg, rn: reg/Reg, shift: U8 -> Self.
         w : U8 = if reg/regIsGp64 rd. 64 else 32
+
         s = shift % w
         immr : U16 = U16 ((w - s) % w)
         imms : U16 = U16 (w - 1 - s)
@@ -542,11 +537,13 @@ public Instruction = newtype struct {
     ;;; Builds `lsr rd, rn, #shift` via canonical `ubfm`.
     public lsrImm = fun rd: reg/Reg, rn: reg/Reg, shift: U8 -> Self.
         w : U8 = if reg/regIsGp64 rd. 64 else 32
+
         Self{ .op = .ubfm, .rd = rd, .rn = rn, .imm = I64 (shift % w), .imm2 = U16 (w - 1) }
 
     ;;; Builds `asr rd, rn, #shift` via canonical `sbfm`.
     public asrImm = fun rd: reg/Reg, rn: reg/Reg, shift: U8 -> Self.
         w : U8 = if reg/regIsGp64 rd. 64 else 32
+
         Self{ .op = .sbfm, .rd = rd, .rn = rn, .imm = I64 (shift % w), .imm2 = U16 (w - 1) }
 
 ;;; Item yielded by `Disassembler.next`.
@@ -585,3 +582,14 @@ public FormatOptions = struct {
     ;;; Emit uppercase hex digits when true.
     .uppercase_hex: Bool = false
 }
+
+private cond_names : array _ str 'Constant = [
+    "eq", "ne", "cs", "cc", "mi", "pl", "vs", "vc"
+    "hi", "ls", "ge", "lt", "gt", "le", "al", "nv"
+]
+
+private extend_names : array _ str 'Constant = [
+    "uxtb", "uxth", "uxtw", "uxtx", "sxtb", "sxth", "sxtw", "sxtx"
+]
+
+reg = ~/aarch64/reg

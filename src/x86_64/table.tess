@@ -1,7 +1,5 @@
 ;;; Single-source-of-truth `x86_64` instruction encoding/decoding table and mnemonic names.
 
-inst = ~/x86_64/inst
-
 ;;; Opcode escape map (legacy or VEX-implied).
 public OpcodeMap = enum [/attr/backing U8] {
     .legacy = 0
@@ -107,6 +105,7 @@ public OpSpec = enum [/attr/backing U8] {
 
 ;;; Encoding descriptor flags.
 public F_NONE : U16 = 0
+
 public F_LOCKABLE : U16 = 1 bshl 0
 public F_REPABLE : U16 = 1 bshl 1
 public F_REPNEABLE : U16 = 1 bshl 2
@@ -116,7 +115,6 @@ public F_RM_REG_ONLY : U16 = 1 bshl 5
 public F_EXACT_MODRM : U16 = 1 bshl 6
 public F_DECODE_ONLY : U16 = 1 bshl 7
 public F_NO_66 : U16 = 1 bshl 8
-
 public EXT_NONE : U8 = 0xff
 
 ;;; Declarative encoding/decoding specification for a single x86_64 instruction form.
@@ -154,33 +152,6 @@ public descHasModRm = fun d: EncodingDesc -> Bool.
         match d.op_en.
             .mr | .rm | .mi | .m | .m1 | .mc | .rmi | .mri | .mrc | .rvm | .rmv | .vm | .rm_vex_i => true
             _ => false
-
-private mk = fun
-    tag: inst/Tag
-    op_en: OpEn
-    map: OpcodeMap
-    mand: MandPfx
-    opcode: U8
-    ext: U8
-    size: SizeMode
-    op0: OpSpec
-    op1: OpSpec
-    op2: OpSpec
-    flags: U16
--> EncodingDesc.
-    EncodingDesc{
-        .tag = tag
-        .op_en = op_en
-        .map = map
-        .mand = mand
-        .opcode = opcode
-        .ext = ext
-        .size = size
-        .op0 = op0
-        .op1 = op1
-        .op2 = op2
-        .flags = flags
-    }
 
 ;;; Canonical lowercase Intel mnemonic names indexed by `Tag`.
 public tag_names : array _ str 'Constant = [
@@ -248,6 +219,7 @@ public tag_names : array _ str 'Constant = [
 ;;; Returns the canonical Intel mnemonic string for `tag`.
 public tagName = fun tag: inst/Tag -> str 'Constant.
     idx = USize (U16 tag)
+
     if idx < inst/tag_count. tag_names[idx] else "invalid"
 
 ;;; Single-source-of-truth encoding/decoding table.
@@ -872,9 +844,6 @@ public TagRange = struct {
     .len: U16 = 0
 }
 
-private tr = fun start: U16, len: U16 -> TagRange.
-    TagRange{ .start = start, .len = len }
-
 ;;; O(1) static lookup table mapping `U16 tag` to its contiguous range in `encodings`.
 public tag_ranges : array _ TagRange = [
     tr 0 9, tr 9 1, tr 10 2, tr 12 2, tr 14 2, tr 16 1, tr 20 3, tr 23 1
@@ -922,3 +891,35 @@ public tag_ranges : array _ TagRange = [
     tr 526 1, tr 527 1, tr 528 1, tr 529 1, tr 530 1, tr 531 1, tr 532 1, tr 533 1
     tr 534 1, tr 535 1, tr 536 1, tr 537 1, tr 538 1, tr 539 1, tr 540 1, tr 541 1
 ]
+
+private mk = fun
+    tag: inst/Tag
+    op_en: OpEn
+    map: OpcodeMap
+    mand: MandPfx
+    opcode: U8
+    ext: U8
+    size: SizeMode
+    op0: OpSpec
+    op1: OpSpec
+    op2: OpSpec
+    flags: U16
+-> EncodingDesc.
+    EncodingDesc{
+        .tag = tag
+        .op_en = op_en
+        .map = map
+        .mand = mand
+        .opcode = opcode
+        .ext = ext
+        .size = size
+        .op0 = op0
+        .op1 = op1
+        .op2 = op2
+        .flags = flags
+    }
+
+private tr = fun start: U16, len: U16 -> TagRange.
+    TagRange{ .start = start, .len = len }
+
+inst = ~/x86_64/inst

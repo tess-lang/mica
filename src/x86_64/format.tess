@@ -1,20 +1,75 @@
 ;;; Text disassembler for `x86_64` instructions (Intel syntax default, with AT&T syntax support).
 
-reg = ~/x86_64/reg
-bits = ~/x86_64/bits
-inst = ~/x86_64/inst
-tbl = ~/x86_64/table
+;;; Formats `ix` to `Out Tag` using `opts` (Intel syntax by default).
+public formatWith = fun Tag: Symbol, ix: inst/Instruction, opts: inst/FormatOptions -> () with [/io/Out Tag].
+    writePrefixes Tag ix
+    /io/write Tag (tbl/tagName ix.tag)
+
+    if opts.syntax == .att.
+        when ix.op_count > 0.
+            has_imm_mem = ix.ops[0] is .mem _ and (ix.op_count == 1 or ix.ops[1] is .imm _)
+
+            when has_imm_mem. /io/write Tag (attSuffix ix)
+
+            /io/writeByte Tag ' '
+            ;; AT&T reverses operand order (src, dst).
+            rem = local USize ix.op_count
+            first = local true
+
+            while rem > 0.
+                rem <- rem - 1
+
+                unless first. /io/write Tag ", "
+
+                first <- false
+                writeOperandAtt Tag ix.ops[rem] opts
+    else
+        when ix.op_count > 0.
+            /io/writeByte Tag ' '
+            i = local USize 0
+
+            while i < USize ix.op_count.
+                when i > 0. /io/write Tag ", "
+
+                writeOperandIntel Tag ix.ops[i] opts
+                i <- i + 1
+
+;;; Formats `ix` to `Out Tag` using default Intel syntax options.
+public format = fun Tag: Symbol, ix: inst/Instruction -> () with [/io/Out Tag].
+    formatWith Tag ix inst/FormatOptions{}
+
+;;; Formats `ix` into a fixed caller-provided byte slice, returning the written byte count.
+public formatToSlice = fun
+    buf: str $R
+    ix: inst/Instruction
+    opts: inst/FormatOptions
+-> USize with [/mem/ReadWrite R].
+    stream = local /io/fixedBufferStream buf
+    stream.runOut 'Fmt fun. formatWith 'Fmt ix opts
+    stream.pos
+
+;;; Default `/io/Format` instance for `Instruction` (Intel syntax).
+public inst_format = instance /io/Format inst/Instruction.
+    Effects = []
+
+    format = fun self: inst/Instruction -> () with [/io/Out 'Fmt].
+        format 'Fmt self
 
 private writeHexU64 = fun Tag: Symbol, v: U64, opts: inst/FormatOptions -> () with [/io/Out Tag].
     when opts.hex_prefix. /io/write Tag "0x"
+
     buf = local [U8 0] ** 16
     s = /str/formatHex buf[0 ..< 16] v catch unreachable
+
     if opts.uppercase_hex.
         i = local USize 0
+
         while i < s.len.
             b = s[i]
+
             if b >= 'a' and b <= 'f'. /io/writeByte Tag (b - 32)
             else /io/writeByte Tag b
+
             i <- i + 1
     else
         /io/write Tag s
@@ -38,21 +93,29 @@ private memSizeIntel = fun sz: inst/MemSize -> str 'Constant.
 
 private writeMemIntel = fun Tag: Symbol, m: inst/Mem, opts: inst/FormatOptions -> () with [/io/Out Tag].
     /io/write Tag (memSizeIntel m.size)
+
     when m.seg is val s.
         /io/write Tag (reg/regName s)
         /io/writeByte Tag ':'
+
     /io/writeByte Tag '['
     wrote = local false
+
     when m.base is val b.
         /io/write Tag (reg/regName b)
         wrote <- true
+
     when m.index is val idx.
         when wrote. /io/write Tag " + "
+
         /io/write Tag (reg/regName idx)
+
         when m.scale != 1.
             /io/writeByte Tag '*'
             /io/writeUInt Tag (U64 m.scale)
+
         wrote <- true
+
     when m.disp != 0 or not wrote.
         if wrote.
             if m.disp < 0.
@@ -64,6 +127,7 @@ private writeMemIntel = fun Tag: Symbol, m: inst/Mem, opts: inst/FormatOptions -
                 writeHexU64 Tag (U64 (/instr/castWrap U32 m.disp)) opts
         else
             writeSignedHex Tag (I64 m.disp) opts
+
     /io/writeByte Tag ']'
 
 private writeMemAtt = fun Tag: Symbol, m: inst/Mem, opts: inst/FormatOptions -> () with [/io/Out Tag].
@@ -71,20 +135,26 @@ private writeMemAtt = fun Tag: Symbol, m: inst/Mem, opts: inst/FormatOptions -> 
         /io/writeByte Tag '%'
         /io/write Tag (reg/regName s)
         /io/writeByte Tag ':'
+
     when m.disp != 0 or (m.base == null and m.index == null).
         writeSignedHex Tag (I64 m.disp) opts
+
     when m.base != null or m.index != null.
         /io/writeByte Tag '('
+
         when m.base is val b.
             /io/writeByte Tag '%'
             /io/write Tag (reg/regName b)
+
         when m.index is val idx.
             /io/writeByte Tag ','
             /io/writeByte Tag '%'
             /io/write Tag (reg/regName idx)
+
             when m.scale != 1.
                 /io/writeByte Tag ','
                 /io/writeUInt Tag (U64 m.scale)
+
         /io/writeByte Tag ')'
 
 private writeOperandIntel = fun Tag: Symbol, op: inst/Operand, opts: inst/FormatOptions -> () with [/io/Out Tag].
@@ -93,6 +163,7 @@ private writeOperandIntel = fun Tag: Symbol, op: inst/Operand, opts: inst/Format
         .reg r => /io/write Tag (reg/regName r)
         .mem m => writeMemIntel Tag m opts
         .imm v => writeSignedHex Tag v opts
+
         .rel r => do
             if opts.rip is val rip.
                 next_rip = /instr/addWrap U64 rip (U64 opts.inst_len)
@@ -110,13 +181,17 @@ private writeOperandIntel = fun Tag: Symbol, op: inst/Operand, opts: inst/Format
 private writeOperandAtt = fun Tag: Symbol, op: inst/Operand, opts: inst/FormatOptions -> () with [/io/Out Tag].
     match op.
         .none => ()
+
         .reg r => do
             /io/writeByte Tag '%'
             /io/write Tag (reg/regName r)
+
         .mem m => writeMemAtt Tag m opts
+
         .imm v => do
             /io/writeByte Tag '$'
             writeSignedHex Tag v opts
+
         .rel _r => writeOperandIntel Tag op opts
 
 private writePrefixes = fun Tag: Symbol, ix: inst/Instruction -> () with [/io/Out Tag].
@@ -128,60 +203,22 @@ private attSuffix = fun ix: inst/Instruction -> str 'Constant.
     ;; Emit AT&T width suffix on memory-only or ambiguous GP integer instructions.
     w = local U16 0
     i = local USize 0
+
     while i < USize ix.op_count.
         match ix.ops[i].
             .reg r => when reg/regIsGp r. w <- reg/regWidth r
             .mem m => when w == 0. w <- inst/memSizeBits m.size
             _ => ()
+
         i <- i + 1
+
     if w == 8. "b"
     else if w == 16. "w"
     else if w == 32. "l"
     else if w == 64. "q"
     else ""
 
-;;; Formats `ix` to `Out Tag` using `opts` (Intel syntax by default).
-public formatWith = fun Tag: Symbol, ix: inst/Instruction, opts: inst/FormatOptions -> () with [/io/Out Tag].
-    writePrefixes Tag ix
-    /io/write Tag (tbl/tagName ix.tag)
-    if opts.syntax == .att.
-        when ix.op_count > 0.
-            has_imm_mem = ix.ops[0] is .mem _ and (ix.op_count == 1 or ix.ops[1] is .imm _)
-            when has_imm_mem. /io/write Tag (attSuffix ix)
-            /io/writeByte Tag ' '
-            ;; AT&T reverses operand order (src, dst).
-            rem = local USize ix.op_count
-            first = local true
-            while rem > 0.
-                rem <- rem - 1
-                unless first. /io/write Tag ", "
-                first <- false
-                writeOperandAtt Tag ix.ops[rem] opts
-    else
-        when ix.op_count > 0.
-            /io/writeByte Tag ' '
-            i = local USize 0
-            while i < USize ix.op_count.
-                when i > 0. /io/write Tag ", "
-                writeOperandIntel Tag ix.ops[i] opts
-                i <- i + 1
-
-;;; Formats `ix` to `Out Tag` using default Intel syntax options.
-public format = fun Tag: Symbol, ix: inst/Instruction -> () with [/io/Out Tag].
-    formatWith Tag ix inst/FormatOptions{}
-
-;;; Formats `ix` into a fixed caller-provided byte slice, returning the written byte count.
-public formatToSlice = fun
-    buf: str $R
-    ix: inst/Instruction
-    opts: inst/FormatOptions
--> USize with [/mem/ReadWrite R].
-    stream = local /io/fixedBufferStream buf
-    stream.runOut 'Fmt fun. formatWith 'Fmt ix opts
-    stream.pos
-
-;;; Default `/io/Format` instance for `Instruction` (Intel syntax).
-public inst_format = instance /io/Format inst/Instruction.
-    Effects = []
-    format = fun self: inst/Instruction -> () with [/io/Out 'Fmt].
-        format 'Fmt self
+reg = ~/x86_64/reg
+bits = ~/x86_64/bits
+inst = ~/x86_64/inst
+tbl = ~/x86_64/table

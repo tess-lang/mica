@@ -1,14 +1,5 @@
 ;;; Standalone C11 static/shared library facade (`libmica_x64`) with zero dynamic allocations.
 
-reg = ~/x86_64/reg
-inst = ~/x86_64/inst
-tbl = ~/x86_64/table
-enc = ~/x86_64/encode
-dec = ~/x86_64/decode
-fmt = ~/x86_64/format
-
-private lib_version = "0.7.0"
-
 ;;; Caller-allocated opaque `x86_64` instruction buffer (`mx64_inst_size()` bytes, `mx64_inst_align()` aligned).
 public Mx64Inst = newtype Opaque
 
@@ -39,44 +30,6 @@ public Mx64Tag = newtype inst/Tag
 ;;; Architectural `x86_64` register identifier (`0xFF` denotes an absent optional register).
 public Mx64Reg = newtype reg/Register
 
-private sliceFromCIn = fun p: opt ptr 'CIn buffer U8, len: USize -> str 'CIn.
-    if p is val ptr_v, len > 0.
-        /unsafe/eraseAction ptr_v[0 ..< len]
-    else
-        /mem/emptySlice 'CIn U8
-
-private sliceFromCOut = fun p: opt ptr 'C buffer U8, len: USize -> str 'C.
-    if p is val ptr_v, len > 0.
-        /unsafe/eraseAction ptr_v[0 ..< len]
-    else
-        /mem/emptySlice 'C U8
-
-private sliceFromCStrOut = fun p: opt ptr 'C buffer [/attr/sentinel 0] U8, len: USize -> str 'C.
-    if p is val ptr_v, len > 0.
-        raw : ptr 'C buffer U8 = /unsafe/eraseAction (/refl/bitCast (ptr 'C buffer U8) ptr_v)
-        /unsafe/eraseAction raw[0 ..< len]
-    else
-        /mem/emptySlice 'C U8
-
-private asConstCStr = fun s: str 'Constant -> /c/NonNullConstCStr.
-    /unsafe/eraseAction (/refl/bitCast /c/NonNullConstCStr s.ptr)
-
-private castInstPtr = fun raw: ptr $R Mx64Inst -> ptr R inst/Instruction.
-    /unsafe/eraseAction (/refl/bitCast (ptr R inst/Instruction) raw)
-
-private absentReg = fun -> Mx64Reg.
-    /unsafe/eraseAction (/refl/bitCast Mx64Reg (U8 0xFF))
-
-private optsFromFlags = fun rip: U64, inst_len: U8, flags: Mx64FormatFlags -> inst/FormatOptions.
-    f = U32 flags
-    inst/FormatOptions{
-        .syntax = if f band 1 != 0. .att else .intel
-        .rip = if f band 2 != 0. rip else null
-        .inst_len = inst_len
-        .hex_prefix = f band 4 == 0
-        .uppercase_hex = f band 8 != 0
-    }
-
 ;;; Returns the NUL-terminated library version string.
 public mx64_version = external "c"/"mx64_version"
     fun -> /c/NonNullConstCStr.
@@ -106,11 +59,13 @@ public mx64_decode = external "c"/"mx64_decode"
     with [/mem/Read 'CIn, /mem/Write 'C].
         raw = out_inst orelse return -100
         sl = sliceFromCIn bytes len
+
         match dec/decode sl.
             .okay dr => do
                 p = castInstPtr raw
                 p.* <- dr.inst
                 I32 dr.len
+
             .error e => -(I32 (U8 e))
 
 ;;; Encodes `ix` into `out_buf[0..out_cap]`.
@@ -121,6 +76,7 @@ public mx64_encode = external "c"/"mx64_encode"
         raw = ix orelse return -100
         p = castInstPtr raw
         dst = sliceFromCOut out_buf out_cap
+
         match enc/encodeInto dst (p.*).
             .okay n => I32 n
             .error e => -(I32 (U8 e))
@@ -139,7 +95,9 @@ public mx64_format = external "c"/"mx64_format"
         raw = ix orelse return -100
         p = castInstPtr raw
         opts = optsFromFlags rip inst_len flags
+
         when out_buf is null or out_cap == 0. return 0
+
         dst = sliceFromCStrOut out_buf out_cap
         cap_text = out_cap - 1
         written = fmt/formatToSlice dst[0 ..< cap_text] p.* opts
@@ -159,8 +117,10 @@ public mx64_disasm_one = external "c"/"mx64_disasm_one"
         out_text_len: opt ptr 'C USize
     -> I32 with [/mem/Read 'CIn, /mem/ReadWrite 'C].
         sl = sliceFromCIn bytes len
+
         match dec/decode sl.
             .error e => -(I32 (U8 e))
+
             .okay dr => do
                 opts = optsFromFlags rip dr.len flags
                 written = local USize 0
@@ -232,7 +192,9 @@ public mx64_inst_operand_kind = external "c"/"mx64_inst_operand_kind"
     fun ix: opt ptr 'C Mx64Inst, idx: U8 -> Mx64OperandKind with [/mem/Read 'C].
         raw = ix orelse return .none
         p = castInstPtr raw
+
         when idx >= p.op_count or idx >= 4. return .none
+
         /unsafe/eraseAction (/refl/bitCast Mx64OperandKind (U8 (p.ops[USize idx].kind ())))
 
 ;;; Returns the `Mx64Reg` of a register operand (`0xFF` if not a register).
@@ -240,7 +202,9 @@ public mx64_inst_operand_reg = external "c"/"mx64_inst_operand_reg"
     fun ix: opt ptr 'C Mx64Inst, idx: U8 -> Mx64Reg with [/mem/Read 'C].
         raw = ix orelse return absentReg ()
         p = castInstPtr raw
+
         when idx >= p.op_count or idx >= 4. return absentReg ()
+
         match p.ops[USize idx].
             .reg r => Mx64Reg r
             _ => absentReg ()
@@ -250,7 +214,9 @@ public mx64_inst_operand_imm = external "c"/"mx64_inst_operand_imm"
     fun ix: opt ptr 'C Mx64Inst, idx: U8 -> I64 with [/mem/Read 'C].
         raw = ix orelse return 0
         p = castInstPtr raw
+
         when idx >= p.op_count or idx >= 4. return 0
+
         match p.ops[USize idx].
             .imm v => v
             _ => 0
@@ -260,7 +226,9 @@ public mx64_inst_operand_rel = external "c"/"mx64_inst_operand_rel"
     fun ix: opt ptr 'C Mx64Inst, idx: U8 -> I32 with [/mem/Read 'C].
         raw = ix orelse return 0
         p = castInstPtr raw
+
         when idx >= p.op_count or idx >= 4. return 0
+
         match p.ops[USize idx].
             .rel v => v
             _ => 0
@@ -270,7 +238,9 @@ public mx64_inst_operand_mem_base = external "c"/"mx64_inst_operand_mem_base"
     fun ix: opt ptr 'C Mx64Inst, idx: U8 -> Mx64Reg with [/mem/Read 'C].
         raw = ix orelse return absentReg ()
         p = castInstPtr raw
+
         when idx >= p.op_count or idx >= 4. return absentReg ()
+
         match p.ops[USize idx].
             .mem m => if m.base is val b. Mx64Reg b else absentReg ()
             _ => absentReg ()
@@ -280,7 +250,9 @@ public mx64_inst_operand_mem_index = external "c"/"mx64_inst_operand_mem_index"
     fun ix: opt ptr 'C Mx64Inst, idx: U8 -> Mx64Reg with [/mem/Read 'C].
         raw = ix orelse return absentReg ()
         p = castInstPtr raw
+
         when idx >= p.op_count or idx >= 4. return absentReg ()
+
         match p.ops[USize idx].
             .mem m => if m.index is val i. Mx64Reg i else absentReg ()
             _ => absentReg ()
@@ -290,7 +262,9 @@ public mx64_inst_operand_mem_scale = external "c"/"mx64_inst_operand_mem_scale"
     fun ix: opt ptr 'C Mx64Inst, idx: U8 -> U8 with [/mem/Read 'C].
         raw = ix orelse return 0
         p = castInstPtr raw
+
         when idx >= p.op_count or idx >= 4. return 0
+
         match p.ops[USize idx].
             .mem m => m.scale
             _ => 0
@@ -300,7 +274,9 @@ public mx64_inst_operand_mem_disp = external "c"/"mx64_inst_operand_mem_disp"
     fun ix: opt ptr 'C Mx64Inst, idx: U8 -> I32 with [/mem/Read 'C].
         raw = ix orelse return 0
         p = castInstPtr raw
+
         when idx >= p.op_count or idx >= 4. return 0
+
         match p.ops[USize idx].
             .mem m => m.disp
             _ => 0
@@ -310,7 +286,9 @@ public mx64_inst_operand_mem_size = external "c"/"mx64_inst_operand_mem_size"
     fun ix: opt ptr 'C Mx64Inst, idx: U8 -> Mx64MemSize with [/mem/Read 'C].
         raw = ix orelse return Mx64MemSize .none
         p = castInstPtr raw
+
         when idx >= p.op_count or idx >= 4. return Mx64MemSize .none
+
         match p.ops[USize idx].
             .mem m => Mx64MemSize m.size
             _ => Mx64MemSize .none
@@ -321,7 +299,9 @@ public mx64_inst_add_reg = external "c"/"mx64_inst_add_reg"
         raw = ix orelse return false
         r = reg/regFromRaw (U8 (reg/Register reg_id)) orelse return false
         p = castInstPtr raw
+
         when p.op_count >= 4. return false
+
         p.ops[USize p.op_count] <- inst/Operand{ .reg = r }
         p.op_count <- p.op_count + 1
         true
@@ -331,7 +311,9 @@ public mx64_inst_add_imm = external "c"/"mx64_inst_add_imm"
     fun ix: opt ptr 'C Mx64Inst, imm: I64 -> Bool with [/mem/ReadWrite 'C].
         raw = ix orelse return false
         p = castInstPtr raw
+
         when p.op_count >= 4. return false
+
         p.ops[USize p.op_count] <- inst/Operand{ .imm = imm }
         p.op_count <- p.op_count + 1
         true
@@ -341,7 +323,9 @@ public mx64_inst_add_rel = external "c"/"mx64_inst_add_rel"
     fun ix: opt ptr 'C Mx64Inst, rel: I32 -> Bool with [/mem/ReadWrite 'C].
         raw = ix orelse return false
         p = castInstPtr raw
+
         when p.op_count >= 4. return false
+
         p.ops[USize p.op_count] <- inst/Operand{ .rel = rel }
         p.op_count <- p.op_count + 1
         true
@@ -360,16 +344,23 @@ public mx64_inst_add_mem = external "c"/"mx64_inst_add_mem"
     -> Bool with [/mem/ReadWrite 'C].
         raw = ix orelse return false
         sz_raw = U8 (inst/MemSize size)
+
         when sz_raw > 5. return false
+
         p = castInstPtr raw
+
         when p.op_count >= 4. return false
+
         base_raw = U8 (reg/Register base)
         idx_raw = U8 (reg/Register index)
         seg_raw = U8 (reg/Register seg)
+
         base_opt : opt reg/Register = if base_raw == 0xFF. null else reg/regFromRaw base_raw orelse return false
         idx_opt : opt reg/Register = if idx_raw == 0xFF. null else reg/regFromRaw idx_raw orelse return false
         seg_opt : opt reg/Register = if seg_raw == 0xFF. null else reg/regFromRaw seg_raw orelse return false
+
         msz : inst/MemSize = /unsafe/eraseAction (/refl/bitCast inst/MemSize sz_raw)
+
         p.ops[USize p.op_count] <- inst/Operand{
             .mem = inst/Mem{
                 .base = base_opt
@@ -381,5 +372,54 @@ public mx64_inst_add_mem = external "c"/"mx64_inst_add_mem"
                 .addr_size_32 = addr32
             }
         }
+
         p.op_count <- p.op_count + 1
         true
+
+private lib_version = "0.7.0"
+
+private sliceFromCIn = fun p: opt ptr 'CIn buffer U8, len: USize -> str 'CIn.
+    if p is val ptr_v, len > 0.
+        /unsafe/eraseAction ptr_v[0 ..< len]
+    else
+        /mem/emptySlice 'CIn U8
+
+private sliceFromCOut = fun p: opt ptr 'C buffer U8, len: USize -> str 'C.
+    if p is val ptr_v, len > 0.
+        /unsafe/eraseAction ptr_v[0 ..< len]
+    else
+        /mem/emptySlice 'C U8
+
+private sliceFromCStrOut = fun p: opt ptr 'C buffer [/attr/sentinel 0] U8, len: USize -> str 'C.
+    if p is val ptr_v, len > 0.
+        raw : ptr 'C buffer U8 = /unsafe/eraseAction (/refl/bitCast (ptr 'C buffer U8) ptr_v)
+        /unsafe/eraseAction raw[0 ..< len]
+    else
+        /mem/emptySlice 'C U8
+
+private asConstCStr = fun s: str 'Constant -> /c/NonNullConstCStr.
+    /unsafe/eraseAction (/refl/bitCast /c/NonNullConstCStr s.ptr)
+
+private castInstPtr = fun raw: ptr $R Mx64Inst -> ptr R inst/Instruction.
+    /unsafe/eraseAction (/refl/bitCast (ptr R inst/Instruction) raw)
+
+private absentReg = fun -> Mx64Reg.
+    /unsafe/eraseAction (/refl/bitCast Mx64Reg (U8 0xFF))
+
+private optsFromFlags = fun rip: U64, inst_len: U8, flags: Mx64FormatFlags -> inst/FormatOptions.
+    f = U32 flags
+
+    inst/FormatOptions{
+        .syntax = if f band 1 != 0. .att else .intel
+        .rip = if f band 2 != 0. rip else null
+        .inst_len = inst_len
+        .hex_prefix = f band 4 == 0
+        .uppercase_hex = f band 8 != 0
+    }
+
+reg = ~/x86_64/reg
+inst = ~/x86_64/inst
+tbl = ~/x86_64/table
+enc = ~/x86_64/encode
+dec = ~/x86_64/decode
+fmt = ~/x86_64/format

@@ -110,21 +110,6 @@ public Register = enum [/attr/backing U8] {
 
 public reg_count : USize = 91
 
-private reg_names : array _ str 'Constant = [
-    "rax", "rcx", "rdx", "rbx", "rsp", "rbp", "rsi", "rdi"
-    "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15"
-    "eax", "ecx", "edx", "ebx", "esp", "ebp", "esi", "edi"
-    "r8d", "r9d", "r10d", "r11d", "r12d", "r13d", "r14d", "r15d"
-    "ax", "cx", "dx", "bx", "sp", "bp", "si", "di"
-    "r8w", "r9w", "r10w", "r11w", "r12w", "r13w", "r14w", "r15w"
-    "al", "cl", "dl", "bl", "spl", "bpl", "sil", "dil"
-    "r8b", "r9b", "r10b", "r11b", "r12b", "r13b", "r14b", "r15b"
-    "ah", "ch", "dh", "bh"
-    "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6", "xmm7"
-    "xmm8", "xmm9", "xmm10", "xmm11", "xmm12", "xmm13", "xmm14", "xmm15"
-    "rip", "es", "cs", "ss", "ds", "fs", "gs"
-]
-
 ;;; Converts a raw register discriminant (`0..90`) into a `Register`.
 public regFromRaw = fun raw: U8 -> opt Register.
     if USize raw < reg_count.
@@ -139,11 +124,13 @@ public regToRaw = fun r: Register -> U8.
 ;;; Returns the canonical lowercase register name (e.g. `"rax"`, `"xmm0"`).
 public regName = fun r: Register -> str 'Constant.
     idx = USize (U8 r)
+
     if idx < reg_count. reg_names[idx] else "invalid"
 
 ;;; Returns the register width in bits (`8`, `16`, `32`, `64`, or `128`; `0` for segment registers).
 public regWidth = fun r: Register -> U16.
     v = U8 r
+
     if v < 16. 64
     else if v < 32. 32
     else if v < 48. 16
@@ -169,6 +156,7 @@ public regIsHigh8 = fun r: Register -> Bool.
 ;;; Returns `true` when `r` requires a REX prefix solely to be addressable (`spl`, `bpl`, `sil`, `dil`, or `r8*..r15*`, `xmm8..xmm15`).
 public regNeedsRex = fun r: Register -> Bool.
     v = U8 r
+
     if v < 16. v >= 8
     else if v < 32. v - 16 >= 8
     else if v < 48. v - 32 >= 8
@@ -180,6 +168,7 @@ public regNeedsRex = fun r: Register -> Bool.
 ;;; Returns `true` when `r` requires the REX extension bit (`R`/`X`/`B` = 1, i.e. register number 8..15).
 public regIsExt = fun r: Register -> Bool.
     v = U8 r
+
     if v < 16. v >= 8
     else if v < 32. v - 16 >= 8
     else if v < 48. v - 32 >= 8
@@ -191,6 +180,7 @@ public regIsExt = fun r: Register -> Bool.
 ;;; Returns the 4-bit hardware register number (`0..15`; `4..7` for `ah..bh`; `0..5` for segments).
 public regId = fun r: Register -> U8.
     v = U8 r
+
     if v < 16. v
     else if v < 32. v - 16
     else if v < 48. v - 32
@@ -212,6 +202,7 @@ public regIsSeg = fun r: Register -> Bool.
 ;;; Decodes a GP register from bit width (`8`, `16`, `32`, `64`), hardware ID (`0..15`), and REX presence.
 public gpRegFromId = fun width: U16, id: U8, has_rex: Bool -> opt Register.
     when id >= 16. return null
+
     if width == 64.
         regFromRaw id
     else if width == 32.
@@ -229,4 +220,20 @@ public gpRegFromId = fun width: U16, id: U8, has_rex: Bool -> opt Register.
 ;;; Decodes an XMM register from hardware ID (`0..15`).
 public xmmRegFromId = fun id: U8 -> opt Register.
     when id >= 16. return null
+
     regFromRaw (68 + id)
+
+private reg_names : array _ str 'Constant = [
+    "rax", "rcx", "rdx", "rbx", "rsp", "rbp", "rsi", "rdi"
+    "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15"
+    "eax", "ecx", "edx", "ebx", "esp", "ebp", "esi", "edi"
+    "r8d", "r9d", "r10d", "r11d", "r12d", "r13d", "r14d", "r15d"
+    "ax", "cx", "dx", "bx", "sp", "bp", "si", "di"
+    "r8w", "r9w", "r10w", "r11w", "r12w", "r13w", "r14w", "r15w"
+    "al", "cl", "dl", "bl", "spl", "bpl", "sil", "dil"
+    "r8b", "r9b", "r10b", "r11b", "r12b", "r13b", "r14b", "r15b"
+    "ah", "ch", "dh", "bh"
+    "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6", "xmm7"
+    "xmm8", "xmm9", "xmm10", "xmm11", "xmm12", "xmm13", "xmm14", "xmm15"
+    "rip", "es", "cs", "ss", "ds", "fs", "gs"
+]

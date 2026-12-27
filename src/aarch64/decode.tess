@@ -1,9 +1,67 @@
 ;;; Table-driven AArch64 (A64) 32-bit machine-code decoder and streaming `Disassembler`.
 
-reg = ~/aarch64/reg
-bits = ~/aarch64/bits
-inst = ~/aarch64/inst
-tbl = ~/aarch64/table
+;;; Decodes a single 32-bit AArch64 instruction word.
+public decode = fun word: U32 -> /ctrl/Result inst/DecodeError inst/Instruction.
+    n = tbl/specs.len
+    i = local USize 0
+
+    while i < n.
+        s = tbl/specs[i]
+
+        when word band s.mask == s.bits.
+            match decodeWithSpec s word.
+                .okay ix => return .okay ix
+                .error e => when e == .invalid_bitmask. return .error e
+
+        i <- i + 1
+
+    .error .unknown_opcode
+
+;;; Decodes a single 4-byte little-endian AArch64 instruction from `bytes[0 ..< 4]`.
+public decodeBytes = fun bytes: str $R -> /ctrl/Result inst/DecodeError inst/Instruction
+    with [/mem/Read R].
+        when bytes.len < 4. return .error .truncated
+
+        decode (/bits/readLeU32 bytes 0)
+
+;;; Stateful streaming AArch64 disassembler over a byte slice.
+public Disassembler = fun R: Region -> Type.
+    newtype struct {
+        .bytes: str R
+        .pos: USize = 0
+        .base_pc: U64 = 0
+    } with
+        public init = fun bytes: str R, base_pc: U64 -> Self.
+            Self{ .bytes = bytes, .pos = 0, .base_pc = base_pc }
+
+        public offset = fun self: ptr $Rs Self -> USize with [/mem/Read Rs].
+            self.pos
+
+        public remaining = fun self: ptr $Rs Self -> USize with [/mem/Read Rs].
+            self.bytes.len - self.pos
+
+        public next = fun self: ptr $Rs Self -> opt (/ctrl/Result inst/DecodeError inst/DecodedItem)
+            with [/mem/ReadWrite Rs, /mem/Read R].
+                when self.pos >= self.bytes.len. return null
+                when self.pos + 4 > self.bytes.len. return .error .truncated
+
+                off = self.pos
+                w = /bits/readLeU32 self.bytes off
+                self.pos <- off + 4
+
+                match decode w.
+                    .okay ix => .okay inst/DecodedItem{
+                        .offset = off
+                        .pc = /instr/addWrap U64 self.base_pc (U64 off)
+                        .word = w
+                        .inst = ix
+                    }
+
+                    .error e => .error e
+
+;;; Convenience constructor inferring the input slice region `R`.
+public disassembler = fun bytes: str $R, base_pc: U64 -> Disassembler R.
+    (Disassembler R).init bytes base_pc
 
 private decodeArrInt = fun q: U32, sz: U32, allow_d2: Bool -> opt reg/Arrangement.
     if sz == 0.
@@ -192,6 +250,7 @@ private decodeWithSpec = fun s: tbl/EncodingSpec, w: U32 -> /ctrl/Result inst/De
             mode_bits = (w bshr 23) band 7
             am : inst/AddrMode = if is_nt.
                 when mode_bits != 0. return .error .unknown_opcode
+
                 .signed_off
             else if mode_bits == 1. .post
             else if mode_bits == 2. .signed_off
@@ -224,6 +283,7 @@ private decodeWithSpec = fun s: tbl/EncodingSpec, w: U32 -> /ctrl/Result inst/De
                 is_64 = opc == 2
                 rt <- reg/gpReg is_64 false rd_id
                 rt2 <- reg/gpReg is_64 false ra_id
+
                 scale <- if is_64. 8 else 4
 
             imm7 = bits/signExtend (U64 ((w bshr 15) band 0x7F)) 7
@@ -248,6 +308,7 @@ private decodeWithSpec = fun s: tbl/EncodingSpec, w: U32 -> /ctrl/Result inst/De
             if is_fp.
                 if opc1 == 1.
                     when sz_bits != 0. return .error .unknown_opcode
+
                     rt <- reg/fpReg 128 rd_id
                     scale <- 16
                 else
@@ -261,6 +322,7 @@ private decodeWithSpec = fun s: tbl/EncodingSpec, w: U32 -> /ctrl/Result inst/De
                 else
                     is_64 = opc0 == 0
                     rt <- reg/gpReg is_64 false rd_id
+
                     scale <- if sz_kind == 0. 1 else 2
             else
                 if sz_kind == 0.
@@ -272,6 +334,7 @@ private decodeWithSpec = fun s: tbl/EncodingSpec, w: U32 -> /ctrl/Result inst/De
                 else
                     is_64 = sz_bits == 3
                     rt <- reg/gpReg is_64 false rd_id
+
                     scale <- if is_64. 8 else 4
             imm12 = I64 ((w bshr 10) band 0xFFF)
             .okay inst/Instruction{
@@ -287,6 +350,7 @@ private decodeWithSpec = fun s: tbl/EncodingSpec, w: U32 -> /ctrl/Result inst/De
             mode_bits = (w bshr 10) band 3
             am : inst/AddrMode = if is_unscaled.
                 when mode_bits != 0. return .error .unknown_opcode
+
                 .unscaled
             else if mode_bits == 1. .post
             else if mode_bits == 3. .pre
@@ -302,6 +366,7 @@ private decodeWithSpec = fun s: tbl/EncodingSpec, w: U32 -> /ctrl/Result inst/De
             if is_fp.
                 if opc1 == 1.
                     when sz_bits != 0. return .error .unknown_opcode
+
                     rt <- reg/fpReg 128 rd_id
                 else
                     wb : U16 = U16 8 bshl sz_bits
@@ -343,6 +408,7 @@ private decodeWithSpec = fun s: tbl/EncodingSpec, w: U32 -> /ctrl/Result inst/De
             if is_fp.
                 if opc1 == 1.
                     when sz_bits != 0. return .error .unknown_opcode
+
                     rt <- reg/fpReg 128 rd_id
                 else
                     wb : U16 = U16 8 bshl sz_bits
@@ -379,6 +445,7 @@ private decodeWithSpec = fun s: tbl/EncodingSpec, w: U32 -> /ctrl/Result inst/De
                 ix.rm <- reg/gpReg is_64 false ra_id
             when not is_load and not is_ord.
                 ws = reg/gpReg false false rm_id
+
                 if is_pair. ix.ra <- ws else ix.rm <- ws
             .okay ix
 
@@ -764,7 +831,9 @@ private decodeWithSpec = fun s: tbl/EncodingSpec, w: U32 -> /ctrl/Result inst/De
             lane = /instr/castWrap U16 (imm5 bshr (tz + 1))
             if s.aux == 0.
                 when lane != 0. return .error .unknown_opcode
+
                 arr = decodeArrInt q tz true orelse return .error .unknown_opcode
+
                 .okay inst/Instruction{
                     .op = s.op
                     .rd = reg/vecReg rd_id
@@ -777,8 +846,11 @@ private decodeWithSpec = fun s: tbl/EncodingSpec, w: U32 -> /ctrl/Result inst/De
                     (tz == 3 and q == 0) or (tz < 3 and q == 1)
                 .
                     return .error .unknown_opcode
+
                 when s.aux == 2 and (tz == 3 or (tz == 2 and q == 0)). return .error .unknown_opcode
+
                 arr : reg/Arrangement = if tz == 0. .b16 else if tz == 1. .h8 else if tz == 2. .s4 else .d2
+
                 .okay inst/Instruction{
                     .op = s.op
                     .rd = reg/gpReg (q == 1) false rd_id
@@ -788,6 +860,7 @@ private decodeWithSpec = fun s: tbl/EncodingSpec, w: U32 -> /ctrl/Result inst/De
                 }
             else
                 arr : reg/Arrangement = if tz == 0. .b16 else if tz == 1. .h8 else if tz == 2. .s4 else .d2
+
                 .okay inst/Instruction{
                     .op = s.op
                     .rd = reg/vecReg rd_id
@@ -796,57 +869,7 @@ private decodeWithSpec = fun s: tbl/EncodingSpec, w: U32 -> /ctrl/Result inst/De
                     .arr = arr
                 }
 
-;;; Decodes a single 32-bit AArch64 instruction word.
-public decode = fun word: U32 -> /ctrl/Result inst/DecodeError inst/Instruction.
-    n = tbl/specs.len
-    i = local USize 0
-    while i < n.
-        s = tbl/specs[i]
-        when word band s.mask == s.bits.
-            match decodeWithSpec s word.
-                .okay ix => return .okay ix
-                .error e => when e == .invalid_bitmask. return .error e
-        i <- i + 1
-    .error .unknown_opcode
-
-;;; Decodes a single 4-byte little-endian AArch64 instruction from `bytes[0 ..< 4]`.
-public decodeBytes = fun bytes: str $R -> /ctrl/Result inst/DecodeError inst/Instruction
-    with [/mem/Read R].
-        when bytes.len < 4. return .error .truncated
-        decode (/bits/readLeU32 bytes 0)
-
-;;; Stateful streaming AArch64 disassembler over a byte slice.
-public Disassembler = fun R: Region -> Type.
-    newtype struct {
-        .bytes: str R
-        .pos: USize = 0
-        .base_pc: U64 = 0
-    } with
-        public init = fun bytes: str R, base_pc: U64 -> Self.
-            Self{ .bytes = bytes, .pos = 0, .base_pc = base_pc }
-
-        public offset = fun self: ptr $Rs Self -> USize with [/mem/Read Rs].
-            self.pos
-
-        public remaining = fun self: ptr $Rs Self -> USize with [/mem/Read Rs].
-            self.bytes.len - self.pos
-
-        public next = fun self: ptr $Rs Self -> opt (/ctrl/Result inst/DecodeError inst/DecodedItem)
-            with [/mem/ReadWrite Rs, /mem/Read R].
-                when self.pos >= self.bytes.len. return null
-                when self.pos + 4 > self.bytes.len. return .error .truncated
-                off = self.pos
-                w = /bits/readLeU32 self.bytes off
-                self.pos <- off + 4
-                match decode w.
-                    .okay ix => .okay inst/DecodedItem{
-                        .offset = off
-                        .pc = /instr/addWrap U64 self.base_pc (U64 off)
-                        .word = w
-                        .inst = ix
-                    }
-                    .error e => .error e
-
-;;; Convenience constructor inferring the input slice region `R`.
-public disassembler = fun bytes: str $R, base_pc: U64 -> Disassembler R.
-    (Disassembler R).init bytes base_pc
+reg = ~/aarch64/reg
+bits = ~/aarch64/bits
+inst = ~/aarch64/inst
+tbl = ~/aarch64/table

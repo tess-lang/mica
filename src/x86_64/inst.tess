@@ -1,7 +1,5 @@
 ;;; Structured `x86_64` instruction representation, operands, errors, and formatting options.
 
-reg = ~/x86_64/reg
-
 ;;; Mnemonic tag identifying every supported `x86_64` instruction.
 public Tag = enum [/attr/backing U16] {
     ;; Data movement, conversion & stack
@@ -503,11 +501,15 @@ public Instruction = newtype struct {
         eq = fun a: Self, b: Self -> Bool.
             when a.tag != b.tag or a.prefixes != b.prefixes or a.op_count != b.op_count.
                 return false
+
             i = local USize 0
             n = USize a.op_count
+
             while i < n.
                 when a.ops[i] != b.ops[i]. return false
+
                 i <- i + 1
+
             true
 
     ;;; Constructs a zero-operand instruction.
@@ -542,11 +544,15 @@ public EncodedBytes = newtype struct {
     instance /ops/Eq Self.
         eq = fun a: Self, b: Self -> Bool.
             when a.len != b.len. return false
+
             i = local USize 0
             n = USize a.len
+
             while i < n.
                 when a.data[i] != b.data[i]. return false
+
                 i <- i + 1
+
             true
 
     ;;; Returns a slice over the active encoded bytes.
@@ -616,3 +622,5 @@ public FormatOptions = struct {
     ;;; Emit uppercase hex digits when true.
     .uppercase_hex: Bool = false
 }
+
+reg = ~/x86_64/reg

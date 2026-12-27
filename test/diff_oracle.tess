@@ -2,8 +2,28 @@
 ;;; GNU Binutils (`as`/`objdump`, `aarch64-linux-gnu-as`/`aarch64-linux-gnu-objdump`)
 ;;; and LLVM (`llvm-mc`).
 
-x86 = ~/x86_64/mod
-a64 = ~/aarch64/mod
+public main = fun -> () with [/host/Interop].
+    :'Work do
+        do
+            (/mem/systemAllocator 'Work).run fun.
+                (/fs/hostFsRead 'Work).run fun.
+                    (/fs/hostFsWrite 'Work).run fun.
+                        (/process/hostProcess 'Work).run fun.
+                            tmp_dir : str 'Constant = if /host/argsCount () > 0.
+                                /host/arg 0
+                            else
+                                "tess-out/tmp/diff_oracle"
+
+                            /fs/mkdir 'Work tmp_dir
+                            verifyX86Forward 'Work tmp_dir
+                            verifyX86Reverse 'Work tmp_dir
+                            verifyA64Forward 'Work tmp_dir
+                            verifyA64Reverse 'Work tmp_dir
+        where
+            /ctrl/Unwind err => do
+                /io/stderr.writeAll "diff_oracle error: "
+                /io/stderr.println err.msg
+                /host/exit 1
 
 private regOp = fun r: x86/Register -> x86/Operand. x86/Operand{ .reg = r }
 private immOp = fun v: I64 -> x86/Operand. x86/Operand{ .imm = v }
@@ -14,19 +34,25 @@ private hasTool = fun R: Region, prog: str 'Constant -> Bool
     with [/mem/ReadWrite R, /mem/Alloc R, /host/Interop, /ctrl/Err].
         cmd = local (/process/Command R).init "which"
         defer cmd.deinit ()
+
         cmd.arg prog
         cap = (cmd.runCaptureExt ()) catch return false
         c = local cap
         defer c.deinit ()
+
         c.exit_code == 0
 
 private firstWord = fun s: str $R -> str R with [/mem/Read R].
     i = local USize 0
+
     while i < s.len and (s[i] == ' ' or s[i] == '\t').
         i <- i + 1
+
     start : USize = i
+
     while i < s.len and s[i] != ' ' and s[i] != '\t' and s[i] != '\r' and s[i] != '\n'.
         i <- i + 1
+
     s[start ..< i]
 
 private extractObjdumpMnemonic = fun line: str $R -> opt str R with [/mem/Read R].
@@ -35,17 +61,25 @@ private extractObjdumpMnemonic = fun line: str $R -> opt str R with [/mem/Read R
     tabs = local U8 0
     t2_idx = local USize 0
     i = local USize 0
+
     while i < line.len.
         when line[i] == '\t'.
             tabs <- tabs + 1
+
             when tabs == 2.
                 t2_idx <- i
+
                 break
+
         i <- i + 1
+
     when tabs < 2. return null
+
     rest = line[t2_idx + 1 ..< line.len]
     w = firstWord rest
+
     when w.len == 0. return null
+
     w
 
 private x86Canon = fun m: str $R -> opt str 'Constant with [/mem/Read R].
@@ -72,10 +106,12 @@ private x86Canon = fun m: str $R -> opt str 'Constant with [/mem/Read R].
 private x86MnemonicEql = fun a: str $Ra, b: str $Rb -> Bool
     with [/mem/Read Ra, /mem/Read Rb].
         when /str/eql a b. return true
+
         match x86Canon a.
             val ca => match x86Canon b.
                 val cb => /str/eql ca cb
                 null => /str/eql ca b
+
             null => match x86Canon b.
                 val cb => /str/eql a cb
                 null => false
@@ -89,10 +125,12 @@ private a64Canon = fun m: str $R -> opt str 'Constant with [/mem/Read R].
 private a64MnemonicEql = fun a: str $Ra, b: str $Rb -> Bool
     with [/mem/Read Ra, /mem/Read Rb].
         when /str/eql a b. return true
+
         match a64Canon a.
             val ca => match a64Canon b.
                 val cb => /str/eql ca cb
                 null => /str/eql ca b
+
             null => match a64Canon b.
                 val cb => /str/eql a cb
                 null => false
@@ -103,13 +141,16 @@ private appendHexBytesForLlvmMc = fun
 -> () with [/mem/Read Rd, /mem/ReadWrite Rb, /mem/ReadWrite R, /mem/Alloc R, /ctrl/Err].
     hex_chars = "0123456789abcdef"
     i = local USize 0
+
     while i < data.len.
         when i > 0. buf.append ' '
+
         b = data[i]
         buf.appendSlice "0x"
         buf.append hex_chars[USize (b bshr 4)]
         buf.append hex_chars[USize (b band 15)]
         i <- i + 1
+
     buf.append '\n'
 
 private verifyX86Forward = fun R: Region, tmp_dir: str $Rt -> ()
@@ -261,15 +302,19 @@ private verifyX86Forward = fun R: Region, tmp_dir: str $Rt -> ()
         ;; Encode every instruction into flat binary + verify self round-trip.
         bin = local (/mem/ArrayList R U8).empty
         defer bin.deinit ()
+
         mc_in = local (/mem/ArrayList R U8).empty
         defer mc_in.deinit ()
 
         csl = corpus.slice ()
         i = local USize 0
+
         while i < csl.len.
             ix = csl[i]
+
             match x86/encode ix.
                 .error _ => /ctrl/fail 'DiffX86 "corpus x86_64 instruction failed to encode"
+
                 .okay eb => do
                     e = local eb
                     esl = e.slice ()
@@ -277,18 +322,22 @@ private verifyX86Forward = fun R: Region, tmp_dir: str $Rt -> ()
                     appendHexBytesForLlvmMc @mc_in esl
                     match x86/decode esl.
                         .error _ => /ctrl/fail 'DiffX86 "corpus x86_64 instruction failed self-decode"
+
                         .okay dr => when dr.len != e.len or dr.inst != ix.
                             /ctrl/fail 'DiffX86 "corpus x86_64 self round-trip mismatch"
+
             i <- i + 1
 
         bin_path = /fs/pathJoin R tmp_dir "x86_64_corpus.bin"
         defer when bin_path.len > 0. /mem/free bin_path
+
         /fs/writeBytes R bin_path (bin.slice ())
 
         ;; Oracle 1: GNU objdump -D -b binary -m i386:x86-64 -M intel
         when hasTool R "objdump".
             cmd = local (/process/Command R).init "objdump"
             defer cmd.deinit ()
+
             cmd.arg "-D"
             cmd.arg "-b"
             cmd.arg "binary"
@@ -299,6 +348,7 @@ private verifyX86Forward = fun R: Region, tmp_dir: str $Rt -> ()
             cmd.arg bin_path
             cap = local cmd.runCaptureExt ()
             defer cap.deinit ()
+
             when cap.exit_code != 0. /ctrl/fail 'DiffX86 "GNU objdump failed on x86_64 corpus"
             when /str/contains cap.stdout "(bad)". /ctrl/fail 'DiffX86 "GNU objdump reported (bad) on x86_64 corpus"
 
@@ -306,17 +356,23 @@ private verifyX86Forward = fun R: Region, tmp_dir: str $Rt -> ()
             matched = local USize 0
             pos = local USize 0
             out_s = cap.stdout
+
             while pos < out_s.len.
                 end = local USize pos
+
                 while end < out_s.len and out_s[end] != '\n'. end <- end + 1
+
                 line = out_s[pos ..< end]
+
                 when extractObjdumpMnemonic line is val mn_raw.
                     when matched < csl.len.
                         want_ix = csl[matched]
+
                         want_mn : str 'Constant = if want_ix.prefixes band x86/bits/PFX_LOCK != 0.
                             "lock"
                         else
                             x86/tagName want_ix.tag
+
                         unless x86MnemonicEql mn_raw want_mn.
                             /io/stderr.writeAll "x86_64 objdump mnemonic mismatch at #"
                             /io/stderr.printVal matched
@@ -325,14 +381,18 @@ private verifyX86Forward = fun R: Region, tmp_dir: str $Rt -> ()
                             /io/stderr.writeAll " got="
                             /io/stderr.println mn_raw
                             /ctrl/fail 'DiffX86 "x86_64 GNU objdump mnemonic mismatch"
+
                     matched <- matched + 1
+
                 pos <- if end < out_s.len. end + 1 else out_s.len
+
             when matched != csl.len.
                 /io/stderr.writeAll "x86_64 objdump count mismatch: want="
                 /io/stderr.printVal csl.len
                 /io/stderr.writeAll " got="
                 /io/stderr.printlnVal matched
                 /ctrl/fail 'DiffX86 "x86_64 GNU objdump instruction count mismatch"
+
             /io/stdout.writeAll "  [x86_64] GNU objdump forward oracle PASS ("
             /io/stdout.printVal matched
             /io/stdout.println " instructions)"
@@ -341,10 +401,12 @@ private verifyX86Forward = fun R: Region, tmp_dir: str $Rt -> ()
         when hasTool R "llvm-mc".
             mc_path = /fs/pathJoin R tmp_dir "x86_64_mc.hex"
             defer when mc_path.len > 0. /mem/free mc_path
+
             /fs/writeBytes R mc_path (mc_in.slice ())
 
             cmd = local (/process/Command R).init "llvm-mc"
             defer cmd.deinit ()
+
             cmd.arg "-disassemble"
             cmd.arg "-triple=x86_64"
             cmd.arg "-mattr=+bmi,+bmi2,+popcnt,+lzcnt,+sse4.2,+movbe"
@@ -352,18 +414,25 @@ private verifyX86Forward = fun R: Region, tmp_dir: str $Rt -> ()
             cmd.arg mc_path
             cap = local cmd.runCaptureExt ()
             defer cap.deinit ()
+
             when cap.exit_code != 0 or /str/contains cap.stderr "invalid instruction".
                 when cap.stderr.len > 0. /io/stderr.writeAll cap.stderr
+
                 /ctrl/fail 'DiffX86 "llvm-mc failed on x86_64 corpus"
+
             matched = local USize 0
             pending_lock = local false
             pos = local USize 0
             out_s = cap.stdout
+
             while pos < out_s.len.
                 end = local USize pos
+
                 while end < out_s.len and out_s[end] != '\n'. end <- end + 1
+
                 line = out_s[pos ..< end]
                 w = firstWord line
+
                 when w.len > 0 and w[0] != '.' and w[0] != '#'.
                     if
                         /str/eql w "lock"
@@ -375,9 +444,12 @@ private verifyX86Forward = fun R: Region, tmp_dir: str $Rt -> ()
                         when matched < csl.len.
                             want_ix = csl[matched]
                             want_lock = want_ix.prefixes band x86/bits/PFX_LOCK != 0
+
                             when want_lock and not pending_lock.
                                 /ctrl/fail 'DiffX86 "x86_64 llvm-mc missed expected lock prefix"
+
                             want_mn = x86/tagName want_ix.tag
+
                             unless x86MnemonicEql w want_mn.
                                 /io/stderr.writeAll "x86_64 llvm-mc mnemonic mismatch at #"
                                 /io/stderr.printVal matched
@@ -386,10 +458,14 @@ private verifyX86Forward = fun R: Region, tmp_dir: str $Rt -> ()
                                 /io/stderr.writeAll " got="
                                 /io/stderr.println w
                                 /ctrl/fail 'DiffX86 "x86_64 llvm-mc mnemonic mismatch"
+
                         pending_lock <- false
                         matched <- matched + 1
+
                 pos <- if end < out_s.len. end + 1 else out_s.len
+
             when matched != csl.len. /ctrl/fail 'DiffX86 "x86_64 llvm-mc instruction count mismatch"
+
             /io/stdout.writeAll "  [x86_64] LLVM llvm-mc forward oracle PASS ("
             /io/stdout.printVal matched
             /io/stdout.println " instructions)"
@@ -409,24 +485,30 @@ private verifyX86Reverse = fun R: Region, tmp_dir: str $Rt -> ()
         asm_src = ".intel_syntax noprefix\n.text\npush rbp\nmov rbp, rsp\nsub rsp, 32\nmov qword ptr [rbp - 8], rdi\nmov eax, dword ptr [rbp - 8]\nadd eax, 42\nimul rax, rdi, 7\nlea rdx, [rip + 16]\nshlx r8, r9, r10\npopcnt r11, rax\naddsd xmm0, xmm1\ncvtsi2sd xmm2, rax\nlock xadd qword ptr [rdi], rax\nendbr64\npause\nadd rsp, 32\npop rbp\nret\n"
         s_path = /fs/pathJoin R tmp_dir "x86_rev.s"
         defer when s_path.len > 0. /mem/free s_path
+
         o_path = /fs/pathJoin R tmp_dir "x86_rev.o"
         defer when o_path.len > 0. /mem/free o_path
+
         b_path = /fs/pathJoin R tmp_dir "x86_rev.bin"
         defer when b_path.len > 0. /mem/free b_path
+
         /fs/writeBytes R s_path asm_src
 
         cas = local (/process/Command R).init "as"
         defer cas.deinit ()
+
         cas.arg "--64"
         cas.arg "-o"
         cas.arg o_path
         cas.arg s_path
         c1 = local cas.runCaptureExt ()
         defer c1.deinit ()
+
         when c1.exit_code != 0. /ctrl/fail 'DiffX86Rev "GNU as --64 failed"
 
         coc = local (/process/Command R).init "objcopy"
         defer coc.deinit ()
+
         coc.arg "-O"
         coc.arg "binary"
         coc.arg "-j"
@@ -435,6 +517,7 @@ private verifyX86Reverse = fun R: Region, tmp_dir: str $Rt -> ()
         coc.arg b_path
         c2 = local coc.runCaptureExt ()
         defer c2.deinit ()
+
         when c2.exit_code != 0. /ctrl/fail 'DiffX86Rev "objcopy failed"
 
         code = /fs/readFile R b_path
@@ -442,20 +525,26 @@ private verifyX86Reverse = fun R: Region, tmp_dir: str $Rt -> ()
 
         dis = local x86/disassembler code 0x400000
         cnt = local USize 0
+
         while dis.next () is val res.
             match res.
                 .error _ => /ctrl/fail 'DiffX86Rev "failed to decode GNU as x86_64 instruction"
+
                 .okay item => do
                     match x86/encode item.inst.
                         .error _ => /ctrl/fail 'DiffX86Rev "failed to re-encode GNU as x86_64 instruction"
+
                         .okay eb => do
                             e = local eb
                             match x86/decode (e.slice ()).
                                 .error _ => /ctrl/fail 'DiffX86Rev "re-encoded x86_64 instruction failed decode"
+
                                 .okay dr2 => when dr2.inst != item.inst.
                                     /ctrl/fail 'DiffX86Rev "x86_64 GNU as round-trip mismatch"
                     cnt <- cnt + 1
+
         when cnt != 18. /ctrl/fail 'DiffX86Rev "unexpected decoded instruction count from GNU as"
+
         /io/stdout.writeAll "  [x86_64] GNU as reverse oracle PASS ("
         /io/stdout.printVal cnt
         /io/stdout.println " instructions)"
@@ -602,9 +691,12 @@ private verifyA64Forward = fun R: Region, tmp_dir: str $Rt -> ()
 
         bin = local (/mem/ArrayList R U8).empty
         defer bin.deinit ()
+
         mc_in = local (/mem/ArrayList R U8).empty
         defer mc_in.deinit ()
+
         want_mns = local (/mem/ArrayList R (/mem/ArrayList R U8)).empty
+
         defer do
             wsl = want_mns.slice ()
             k = local USize 0
@@ -615,10 +707,13 @@ private verifyA64Forward = fun R: Region, tmp_dir: str $Rt -> ()
 
         csl = corpus.slice ()
         i = local USize 0
+
         while i < csl.len.
             ix = csl[i]
+
             match a64/encode ix.
                 .error _ => /ctrl/fail 'DiffA64 "corpus aarch64 instruction failed to encode"
+
                 .okay w => do
                     wb = local [U8 0] ** 4
                     /bits/writeLeU32 wb[0 ..< 4] 0 w
@@ -626,6 +721,7 @@ private verifyA64Forward = fun R: Region, tmp_dir: str $Rt -> ()
                     appendHexBytesForLlvmMc @mc_in wb[0 ..< 4]
                     match a64/decode w.
                         .error _ => /ctrl/fail 'DiffA64 "corpus aarch64 instruction failed self-decode"
+
                         .okay dec_ix => when dec_ix != ix.
                             /ctrl/fail 'DiffA64 "corpus aarch64 self round-trip mismatch"
                     fbuf = local [U8 0] ** 128
@@ -634,16 +730,19 @@ private verifyA64Forward = fun R: Region, tmp_dir: str $Rt -> ()
                     owned = local (/mem/ArrayList R U8).empty
                     owned.appendSlice mw
                     want_mns.append owned
+
             i <- i + 1
 
         bin_path = /fs/pathJoin R tmp_dir "aarch64_corpus.bin"
         defer when bin_path.len > 0. /mem/free bin_path
+
         /fs/writeBytes R bin_path (bin.slice ())
 
         ;; Oracle 1: GNU aarch64-linux-gnu-objdump -D -b binary -m aarch64
         when hasTool R "aarch64-linux-gnu-objdump".
             cmd = local (/process/Command R).init "aarch64-linux-gnu-objdump"
             defer cmd.deinit ()
+
             cmd.arg "-D"
             cmd.arg "-b"
             cmd.arg "binary"
@@ -652,7 +751,9 @@ private verifyA64Forward = fun R: Region, tmp_dir: str $Rt -> ()
             cmd.arg bin_path
             cap = local cmd.runCaptureExt ()
             defer cap.deinit ()
+
             when cap.exit_code != 0. /ctrl/fail 'DiffA64 "aarch64-linux-gnu-objdump failed"
+
             when /str/contains cap.stdout ".inst" or /str/contains cap.stdout "undefined".
                 /io/stderr.writeAll cap.stdout
                 /ctrl/fail 'DiffA64 "aarch64-linux-gnu-objdump reported undefined/.inst"
@@ -661,13 +762,18 @@ private verifyA64Forward = fun R: Region, tmp_dir: str $Rt -> ()
             pos = local USize 0
             out_s = cap.stdout
             wsl = want_mns.slice ()
+
             while pos < out_s.len.
                 end = local USize pos
+
                 while end < out_s.len and out_s[end] != '\n'. end <- end + 1
+
                 line = out_s[pos ..< end]
+
                 when extractObjdumpMnemonic line is val mn_raw.
                     when matched < wsl.len.
                         want_mn = wsl[matched].slice ()
+
                         unless a64MnemonicEql mn_raw want_mn.
                             /io/stderr.writeAll "aarch64 objdump mnemonic mismatch at #"
                             /io/stderr.printVal matched
@@ -676,9 +782,13 @@ private verifyA64Forward = fun R: Region, tmp_dir: str $Rt -> ()
                             /io/stderr.writeAll " got="
                             /io/stderr.println mn_raw
                             /ctrl/fail 'DiffA64 "aarch64 GNU objdump mnemonic mismatch"
+
                     matched <- matched + 1
+
                 pos <- if end < out_s.len. end + 1 else out_s.len
+
             when matched != csl.len. /ctrl/fail 'DiffA64 "aarch64 GNU objdump instruction count mismatch"
+
             /io/stdout.writeAll "  [aarch64] GNU aarch64-linux-gnu-objdump forward oracle PASS ("
             /io/stdout.printVal matched
             /io/stdout.println " instructions)"
@@ -687,31 +797,41 @@ private verifyA64Forward = fun R: Region, tmp_dir: str $Rt -> ()
         when hasTool R "llvm-mc".
             mc_path = /fs/pathJoin R tmp_dir "aarch64_mc.hex"
             defer when mc_path.len > 0. /mem/free mc_path
+
             /fs/writeBytes R mc_path (mc_in.slice ())
 
             cmd = local (/process/Command R).init "llvm-mc"
             defer cmd.deinit ()
+
             cmd.arg "-disassemble"
             cmd.arg "-triple=aarch64"
             cmd.arg "-mattr=+lse,+crc,+bti"
             cmd.arg mc_path
             cap = local cmd.runCaptureExt ()
             defer cap.deinit ()
+
             when cap.exit_code != 0 or /str/contains cap.stderr "invalid instruction".
                 when cap.stderr.len > 0. /io/stderr.writeAll cap.stderr
+
                 /ctrl/fail 'DiffA64 "llvm-mc failed on aarch64 corpus"
+
             matched = local USize 0
             pos = local USize 0
             out_s = cap.stdout
             wsl = want_mns.slice ()
+
             while pos < out_s.len.
                 end = local USize pos
+
                 while end < out_s.len and out_s[end] != '\n'. end <- end + 1
+
                 line = out_s[pos ..< end]
                 w = firstWord line
+
                 when w.len > 0 and w[0] != '.' and w[0] != '/'.
                     when matched < wsl.len.
                         want_mn = wsl[matched].slice ()
+
                         unless a64MnemonicEql w want_mn.
                             /io/stderr.writeAll "aarch64 llvm-mc mnemonic mismatch at #"
                             /io/stderr.printVal matched
@@ -720,9 +840,13 @@ private verifyA64Forward = fun R: Region, tmp_dir: str $Rt -> ()
                             /io/stderr.writeAll " got="
                             /io/stderr.println w
                             /ctrl/fail 'DiffA64 "aarch64 llvm-mc mnemonic mismatch"
+
                     matched <- matched + 1
+
                 pos <- if end < out_s.len. end + 1 else out_s.len
+
             when matched != csl.len. /ctrl/fail 'DiffA64 "aarch64 llvm-mc instruction count mismatch"
+
             /io/stdout.writeAll "  [aarch64] LLVM llvm-mc forward oracle PASS ("
             /io/stdout.printVal matched
             /io/stdout.println " instructions)"
@@ -742,24 +866,30 @@ private verifyA64Reverse = fun R: Region, tmp_dir: str $Rt -> ()
         asm_src = ".text\nstp x29, x30, [sp, #-16]!\nmov x29, sp\nadd x0, x0, x1\nsub x2, x2, #42\nmul x0, x0, x2\ncmp x0, #0\ncset w3, ne\nb.eq 1f\nldaddal x1, x0, [x4]\nfadd d0, d1, d2\nfadd v0.4s, v1.4s, v2.4s\ndmb ish\n1:\nldp x29, x30, [sp], #16\nret\n"
         s_path = /fs/pathJoin R tmp_dir "a64_rev.s"
         defer when s_path.len > 0. /mem/free s_path
+
         o_path = /fs/pathJoin R tmp_dir "a64_rev.o"
         defer when o_path.len > 0. /mem/free o_path
+
         b_path = /fs/pathJoin R tmp_dir "a64_rev.bin"
         defer when b_path.len > 0. /mem/free b_path
+
         /fs/writeBytes R s_path asm_src
 
         cas = local (/process/Command R).init "aarch64-linux-gnu-as"
         defer cas.deinit ()
+
         cas.arg "-march=armv8.2-a+lse+crc"
         cas.arg "-o"
         cas.arg o_path
         cas.arg s_path
         c1 = local cas.runCaptureExt ()
         defer c1.deinit ()
+
         when c1.exit_code != 0. /ctrl/fail 'DiffA64Rev "aarch64-linux-gnu-as failed"
 
         coc = local (/process/Command R).init "aarch64-linux-gnu-objcopy"
         defer coc.deinit ()
+
         coc.arg "-O"
         coc.arg "binary"
         coc.arg "-j"
@@ -768,6 +898,7 @@ private verifyA64Reverse = fun R: Region, tmp_dir: str $Rt -> ()
         coc.arg b_path
         c2 = local coc.runCaptureExt ()
         defer c2.deinit ()
+
         when c2.exit_code != 0. /ctrl/fail 'DiffA64Rev "aarch64-linux-gnu-objcopy failed"
 
         code = /fs/readFile R b_path
@@ -775,38 +906,24 @@ private verifyA64Reverse = fun R: Region, tmp_dir: str $Rt -> ()
 
         dis = local a64/disassembler code 0x10000
         cnt = local USize 0
+
         while dis.next () is val res.
             match res.
                 .error _ => /ctrl/fail 'DiffA64Rev "failed to decode aarch64-linux-gnu-as instruction"
+
                 .okay item => do
                     match a64/encode item.inst.
                         .error _ => /ctrl/fail 'DiffA64Rev "failed to re-encode aarch64-linux-gnu-as instruction"
+
                         .okay w2 => when w2 != item.word.
                             /ctrl/fail 'DiffA64Rev "aarch64 reverse oracle exact 32-bit word mismatch"
                     cnt <- cnt + 1
+
         when cnt != 14. /ctrl/fail 'DiffA64Rev "unexpected decoded instruction count from aarch64-linux-gnu-as"
+
         /io/stdout.writeAll "  [aarch64] GNU aarch64-linux-gnu-as reverse oracle PASS ("
         /io/stdout.printVal cnt
         /io/stdout.println " instructions)"
 
-public main = fun -> () with [/host/Interop].
-    :'Work do
-        do
-            (/mem/systemAllocator 'Work).run fun.
-                (/fs/hostFsRead 'Work).run fun.
-                    (/fs/hostFsWrite 'Work).run fun.
-                        (/process/hostProcess 'Work).run fun.
-                            tmp_dir : str 'Constant = if /host/argsCount () > 0.
-                                /host/arg 0
-                            else
-                                "tess-out/tmp/diff_oracle"
-                            /fs/mkdir 'Work tmp_dir
-                            verifyX86Forward 'Work tmp_dir
-                            verifyX86Reverse 'Work tmp_dir
-                            verifyA64Forward 'Work tmp_dir
-                            verifyA64Reverse 'Work tmp_dir
-        where
-            /ctrl/Unwind err => do
-                /io/stderr.writeAll "diff_oracle error: "
-                /io/stderr.println err.msg
-                /host/exit 1
+x86 = ~/x86_64/mod
+a64 = ~/aarch64/mod
