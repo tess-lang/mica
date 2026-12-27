@@ -194,7 +194,7 @@ private testDiff = fun ctx: ptr $R (/build/BuildCtx R) -> () with (/build/Native
     ctx.runChecked @cr "differential verification oracle failed"
 
 private checkHeaderClean = fun
-    ctx: ptr $R (/build/BuildCtx R)
+    _ctx: ptr $R (/build/BuildCtx R)
     hdr_path: str $Rp
     required_pfx: str $Rq
 -> () with [/mem/Read Rp, /mem/Read Rq, ...(/build/NativeBuildEffects R)].
@@ -383,7 +383,7 @@ public build = fun b: ptr $R (/build/Builder R) -> () with (/build/NativeBuildEf
     s_c = b.addNamedTask "test-c" "Build and run C11 consumer tests against libmica_x64 and libmica_a64" testC
     b.dependOn s_c s_libs
 
-    s_check = b.addNamedTask "check" "Typecheck and lower mica/src/lib.tess (native & wasm32)" runCheck
+    _ = b.addNamedTask "check" "Typecheck and lower mica/src/lib.tess (native & wasm32)" runCheck
     s_fmt = b.addNamedTask "fmt-check" "Verify canonical Tess formatting across mica/" runFmtCheck
     s_lint = b.addNamedTask "lint" "Verify zero Tess lint warnings across mica/" runLint
 
