@@ -12,6 +12,8 @@ private relOp = fun r: I32 -> x86/Operand.
 private memOp = fun m: x86/Mem -> x86/Operand.
     x86/Operand{ .mem = m }
 
+;; Ergonomic test helper accepting inline `x86/Instruction` literals.
+;; tess-lint: allow(large_value_param)
 private expectRoundTrip = fun ix: x86/Instruction, expected_bytes: str $R -> ()
     with [/mem/Read R, /ctrl/Err].
         enc_res = x86/encode ix
@@ -31,12 +33,16 @@ private expectRoundTrip = fun ix: x86/Instruction, expected_bytes: str $R -> ()
                         /testing/expectEqual eb.len dr.len
                         /testing/expect. dr.inst == ix
 
+;; Ergonomic test helper accepting inline `x86/Instruction` literals.
+;; tess-lint: allow(large_value_param)
 private expectFormat = fun ix: x86/Instruction, expected: str $R -> ()
     with [/mem/Read R, /ctrl/Err].
         buf = local [U8 0] ** 128
         n = x86/formatToSlice buf[0 ..< 128] ix x86/FormatOptions{}
         /testing/expect. /str/eql buf[0 ..< n] expected
 
+;; Ergonomic test helper accepting inline `x86/Instruction` literals.
+;; tess-lint: allow(large_value_param)
 private expectFormatAtt = fun ix: x86/Instruction, expected: str $R -> ()
     with [/mem/Read R, /ctrl/Err].
         buf = local [U8 0] ** 128

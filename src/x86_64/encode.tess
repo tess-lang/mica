@@ -104,11 +104,15 @@ public encodePtr = fun ix: ptr $R inst/Instruction -> /ctrl/Result inst/EncodeEr
 
         .error last_err
 
+;; Ergonomic by-value wrapper over `encodePtr` for inline `Instruction` literals.
+;; tess-lint: allow(large_value_param)
 ;;; Encodes a single `x86_64` instruction into `EncodedBytes` (`1..15` bytes).
 public encode = fun ix: inst/Instruction -> /ctrl/Result inst/EncodeError inst/EncodedBytes.
     ix_loc = local ix
     encodePtr @ix_loc
 
+;; Ergonomic by-value wrapper over `encodePtr` for inline `Instruction` literals.
+;; tess-lint: allow(large_value_param)
 ;;; Encodes a single `x86_64` instruction directly into caller buffer `dst`, returning byte count.
 public encodeInto = fun
     dst: str $R
@@ -475,11 +479,13 @@ private encodeWithDesc = fun
         when d.flags band tbl/F_LOCKABLE == 0. return .error .invalid_prefix
         unless ix.ops[0] is .mem _. return .error .invalid_prefix
 
-    when has_rep.
-        when d.flags band (tbl/F_REPABLE bor tbl/F_REPNEABLE) == 0. return .error .invalid_prefix
+    when
+        has_rep
+        d.flags band (tbl/F_REPABLE bor tbl/F_REPNEABLE) == 0
+    .
+        return .error .invalid_prefix
 
-    when has_repne.
-        when d.flags band tbl/F_REPNEABLE == 0. return .error .invalid_prefix
+    when has_repne, d.flags band tbl/F_REPNEABLE == 0. return .error .invalid_prefix
 
     ;; Resolve operand slot indices (`0..2`, or `0xFF` = absent) without copying Operand unions.
     reg_idx = local U8 0xFF
@@ -585,10 +591,8 @@ private encodeWithDesc = fun
                     sb = segToPrefix s
 
                     when sb != 0. seg_byte <- sb
-                when m.base is val b, b != .rip.
-                    when reg/regIsExt b. rex_b <- true
-                when m.index is val idx.
-                    when reg/regIsExt idx. rex_x <- true
+                when m.base is val b, b != .rip, reg/regIsExt b. rex_b <- true
+                when m.index is val idx, reg/regIsExt idx. rex_x <- true
 
             _ => ()
 

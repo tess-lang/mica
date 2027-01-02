@@ -1,19 +1,22 @@
 ;;; Text disassembler for `x86_64` instructions (Intel syntax default, with AT&T syntax support).
 
+;; Ergonomic public value API matching `/io/Format Instruction`.
+;; tess-lint: allow(large_value_param)
 ;;; Formats `ix` to `Out Tag` using `opts` (Intel syntax by default).
 public formatWith = fun Tag: Symbol, ix: inst/Instruction, opts: inst/FormatOptions -> () with [/io/Out Tag].
-    writePrefixes Tag ix
-    /io/write Tag (tbl/tagName ix.tag)
+    ix_loc = local ix
+    writePrefixes Tag @ix_loc
+    /io/write Tag (tbl/tagName ix_loc.tag)
 
     if opts.syntax == .att.
-        when ix.op_count > 0.
-            has_imm_mem = ix.ops[0] is .mem _ and (ix.op_count == 1 or ix.ops[1] is .imm _)
+        when ix_loc.op_count > 0.
+            has_imm_mem = ix_loc.ops[0] is .mem _ and (ix_loc.op_count == 1 or ix_loc.ops[1] is .imm _)
 
-            when has_imm_mem. /io/write Tag (attSuffix ix)
+            when has_imm_mem. /io/write Tag (attSuffix @ix_loc)
 
             /io/writeByte Tag ' '
             ;; AT&T reverses operand order (src, dst).
-            rem = local USize ix.op_count
+            rem = local USize ix_loc.op_count
             first = local true
 
             while rem > 0.
@@ -22,22 +25,26 @@ public formatWith = fun Tag: Symbol, ix: inst/Instruction, opts: inst/FormatOpti
                 unless first. /io/write Tag ", "
 
                 first <- false
-                writeOperandAtt Tag ix.ops[rem] opts
+                writeOperandAtt Tag ix_loc.ops[rem] opts
     else
-        when ix.op_count > 0.
+        when ix_loc.op_count > 0.
             /io/writeByte Tag ' '
             i = local USize 0
 
-            while i < USize ix.op_count.
+            while i < USize ix_loc.op_count.
                 when i > 0. /io/write Tag ", "
 
-                writeOperandIntel Tag ix.ops[i] opts
+                writeOperandIntel Tag ix_loc.ops[i] opts
                 i <- i + 1
 
+;; Ergonomic public value API matching `/io/Format Instruction`.
+;; tess-lint: allow(large_value_param)
 ;;; Formats `ix` to `Out Tag` using default Intel syntax options.
 public format = fun Tag: Symbol, ix: inst/Instruction -> () with [/io/Out Tag].
     formatWith Tag ix inst/FormatOptions{}
 
+;; Ergonomic public value API matching `/io/Format Instruction`.
+;; tess-lint: allow(large_value_param)
 ;;; Formats `ix` into a fixed caller-provided byte slice, returning the written byte count.
 public formatToSlice = fun
     buf: str $R
@@ -194,12 +201,15 @@ private writeOperandAtt = fun Tag: Symbol, op: inst/Operand, opts: inst/FormatOp
 
         .rel _r => writeOperandIntel Tag op opts
 
-private writePrefixes = fun Tag: Symbol, ix: inst/Instruction -> () with [/io/Out Tag].
+private writePrefixes = fun Tag: Symbol, ix: ptr $Ri inst/Instruction -> () with [
+    /mem/Read Ri
+    /io/Out Tag
+].
     when ix.prefixes band bits/PFX_LOCK != 0. /io/write Tag "lock "
     when ix.prefixes band bits/PFX_REP != 0. /io/write Tag "rep "
     when ix.prefixes band bits/PFX_REPNE != 0. /io/write Tag "repne "
 
-private attSuffix = fun ix: inst/Instruction -> str 'Constant.
+private attSuffix = fun ix: ptr $Ri inst/Instruction -> str 'Constant with [/mem/Read Ri].
     ;; Emit AT&T width suffix on memory-only or ambiguous GP integer instructions.
     w = local U16 0
     i = local USize 0

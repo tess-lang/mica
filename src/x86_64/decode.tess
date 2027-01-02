@@ -677,11 +677,15 @@ private matchCandidate = fun
         when opc != d.opcode. return false
 
     ;; Disambiguate `0x90`: `F3 90` = pause, `90`/`66 90`/`48 90` = nop, `41 90`/`91..97` = xchg.
-    when d.tag == .nop and d.map == .legacy and d.opcode == 0x90.
-        when rex_b or rep_pfx != 0. return false
+    when
+        d.tag == .nop
+        d.map == .legacy
+        d.opcode == 0x90
+        rex_b or rep_pfx != 0
+    .
+        return false
 
-    when d.op_en == .xchg_o.
-        when opc band 7 == 0 and not rex_b. return false
+    when d.op_en == .xchg_o, opc band 7 == 0 and not rex_b. return false
 
     if is_vex.
         want_pp : U8 = match d.mand.
@@ -709,8 +713,7 @@ private matchCandidate = fun
                     when has_66. return false
 
             .none => do
-                when d.map == .m0f or d.map == .m0f38 or d.map == .m0f3a.
-                    when rep_pfx != 0. return false
+                when d.map == .m0f or d.map == .m0f38 or d.map == .m0f3a, rep_pfx != 0. return false
 
     match d.size.
         .w16 => do

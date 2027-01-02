@@ -739,8 +739,12 @@ private parseLineInst = fun
             c.pos <- c.pos + 1
 
     ;; Infer missing `.size` on memory operands when unambiguous from a sibling register or jump/call.
-    when ix.op_count == 1 and (tag == .jmp or tag == .call or tag == .push or tag == .pop).
-        when ix.ops[0] is .mem m, m.size == .none.
+    when
+        ix.op_count == 1
+        tag == .jmp or tag == .call or tag == .push or tag == .pop
+        ix.ops[0] is .mem m
+        m.size == .none
+    .
             m2 = local m
             m2.size <- .qword
             ix.ops[0] <- .mem m2

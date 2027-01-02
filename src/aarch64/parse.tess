@@ -620,8 +620,7 @@ private parseMemOp = fun
             out_ix.extend <- ext
             skipWs c
 
-            when parseIntLiteral c is val sh2.
-                when sh2 != 0. out_ix.flags <- 1
+            when parseIntLiteral c is val sh2, sh2 != 0. out_ix.flags <- 1
         else
             return false
 
